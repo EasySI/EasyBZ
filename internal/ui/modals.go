@@ -111,7 +111,7 @@ func (u *UI) modalNewProject(gtx layout.Context) layout.Dimensions {
 		store := u.sel("np.store")
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			rigid(u.cols(12,
-				u.modalField("工作区名称", unit.Dp(13), u.inputField("np.name", "城市道路检测数据集")),
+				u.modalField("工作区名称", unit.Dp(13), u.inputField("np.name", "")),
 				u.modalField("标注任务", unit.Dp(13), u.segmented("np.task", []string{"目标检测", "图像分割", "其他"})),
 			)),
 			rigid(u.modalField("保存位置", unit.Dp(15), u.inputGroup(
