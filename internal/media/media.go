@@ -1,0 +1,105 @@
+// Package media centralises image decoding and thumbnail generation so every
+// layer (import, canvas, thumbnails) understands the same set of formats.
+package media
+
+import (
+	"errors"
+	"image"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	// Register decoders. JPEG/PNG/GIF come from the standard library; the
+	// remainders are supplied by golang.org/x/image.
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/tiff"
+	_ "golang.org/x/image/webp"
+)
+
+// Extensions lists the file extensions (lower-case, with dot) we can decode.
+var Extensions = []string{".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".webp"}
+
+// IsSupported reports whether name has a decodable image extension.
+func IsSupported(name string) bool {
+	ext := strings.ToLower(filepath.Ext(name))
+	for _, e := range Extensions {
+		if ext == e {
+			return true
+		}
+	}
+	return false
+}
+
+// Config decodes only the image header, returning its pixel dimensions.
+func Config(path string) (w, h int, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer f.Close()
+	cfg, _, err := image.DecodeConfig(f)
+	if err != nil {
+		return 0, 0, err
+	}
+	return cfg.Width, cfg.Height, nil
+}
+
+// Decode reads and decodes a full image from path.
+func Decode(path string) (image.Image, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	img, _, err := image.Decode(f)
+	return img, err
+}
+
+// DecodeReader decodes an image from an arbitrary reader.
+func DecodeReader(r io.Reader) (image.Image, error) {
+	img, _, err := image.Decode(r)
+	return img, err
+}
+
+var ErrUnsupported = errors.New("unsupported image format")
+
+// Thumbnail scales img down so its largest side is at most max, keeping the
+// aspect ratio. Images already smaller than max are returned unchanged.
+func Thumbnail(img image.Image, max int) image.Image {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w <= 0 || h <= 0 || max <= 0 {
+		return img
+	}
+	if w <= max && h <= max {
+		return img
+	}
+	scale := float64(max) / float64(w)
+	if h > w {
+		scale = float64(max) / float64(h)
+	}
+	nw := int(float64(w)*scale + 0.5)
+	nh := int(float64(h)*scale + 0.5)
+	if nw < 1 {
+		nw = 1
+	}
+	if nh < 1 {
+		nh = 1
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
+	// Nearest-neighbour is plenty for thumbnails and avoids an x/image/draw
+	// dependency in the hot path.
+	for y := 0; y < nh; y++ {
+		sy := b.Min.Y + y*h/nh
+		for x := 0; x < nw; x++ {
+			sx := b.Min.X + x*w/nw
+			dst.Set(x, y, img.At(sx, sy))
+		}
+	}
+	return dst
+}
