@@ -25,6 +25,12 @@ type Session struct {
 	Project *domain.Project
 	Records []*domain.ImageRecord
 	Index   int
+
+	// stats caches the last Compute result. statsValid is cleared whenever the
+	// records change, so the aggregate is rebuilt at most once per edit instead
+	// of on every rendered frame.
+	stats      Stats
+	statsValid bool
 }
 
 // Open loads an existing workspace from root.
@@ -117,6 +123,7 @@ func (s *Session) imageSourceDir() string {
 // reload rebuilds the record list from the images on disk, merging any saved
 // annotation documents.
 func (s *Session) reload() error {
+	s.statsValid = false
 	dir := s.imageSourceDir()
 	paths, _ := walkImages(dir)
 	sort.Strings(paths)
@@ -304,6 +311,7 @@ func (s *Session) ImportFolder(dir string) (int, error) {
 // of records added; when every file failed it reports the first failure instead
 // of silently succeeding with zero images.
 func (s *Session) ImportFiles(files []string) (int, error) {
+	s.statsValid = false
 	existing := make(map[string]bool, len(s.Records))
 	for _, r := range s.Records {
 		existing[r.Path] = true
@@ -372,6 +380,7 @@ func (s *Session) ImportFiles(files []string) (int, error) {
 // the record is persisted. Records whose image is already present are skipped.
 // It returns the number of newly added records.
 func (s *Session) MergeRecords(records []domain.ImageRecord) (int, error) {
+	s.statsValid = false
 	existing := make(map[string]bool, len(s.Records))
 	for _, r := range s.Records {
 		existing[r.Path] = true
@@ -458,8 +467,10 @@ func copyFile(src, dst string) error {
 	return out.Close()
 }
 
-// SaveCurrent persists the active record's annotations.
+// SaveCurrent persists the active record's annotations and invalidates the
+// cached statistics, since callers mutate the record before saving.
 func (s *Session) SaveCurrent() error {
+	s.statsValid = false
 	rec := s.Current()
 	if rec == nil {
 		return nil
