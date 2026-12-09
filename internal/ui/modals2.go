@@ -204,7 +204,7 @@ func shortcutGroups() []scGroup {
 		{"编辑", []scEntry{
 			{"撤销", []string{"Ctrl", "~+", "Z"}},
 			{"重做", []string{"Ctrl", "~+", "Y"}},
-			{"删除选中对象", []string{"Del", "~或", "⌫"}},
+			{"删除选中对象", []string{"Del", "~或", "Backspace"}},
 			{"完成当前多边形", []string{"双击", "~或", "右键", "~或", "Enter"}},
 			{"取消当前操作", []string{"Esc"}},
 		}},

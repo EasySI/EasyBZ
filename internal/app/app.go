@@ -50,6 +50,7 @@ func runWindow() error {
 	for {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
+			view.Close()
 			return e.Err
 		case app.ConfigEvent:
 			view.SetWindowState(e.Config.Decorated, e.Config.Mode == app.Maximized)

@@ -41,13 +41,14 @@ func (u *UI) editorState(key, value string) *widget.Editor {
 	return ed
 }
 
-// inputField renders a single-line text input with a fixed height.
-func (u *UI) inputField(key, value string) layout.Widget {
+// inputField renders a single-line text input with a fixed height. hint is
+// shown while the editor is empty.
+func (u *UI) inputField(key, value, hint string) layout.Widget {
 	ed := u.editorState(key, value)
 	return func(gtx layout.Context) layout.Dimensions {
 		return u.box(boxStyle{minH: 36, padX: 11, radius: 8, bg: u.pal.Panel,
 			border: u.pal.Border2, fillX: true}, func(gtx layout.Context) layout.Dimensions {
-			e := material.Editor(u.theme, ed, "")
+			e := material.Editor(u.theme, ed, hint)
 			e.TextSize = unit.Sp(12.5)
 			e.Color = u.pal.Text
 			e.HintColor = u.pal.Text3

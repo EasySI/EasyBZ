@@ -27,6 +27,42 @@ func writeTestPNG(t *testing.T, path string) {
 	f.Close()
 }
 
+// TestPruneRecents verifies recent workspaces that were deleted (or lost their
+// project manifest) disappear instead of lingering as "无法读取" cards.
+func TestPruneRecents(t *testing.T) {
+	tmp := t.TempDir()
+	live := filepath.Join(tmp, "live")
+	if _, err := session.Create(live, "保留", "", true); err != nil {
+		t.Fatal(err)
+	}
+	noProject := filepath.Join(tmp, "noproject")
+	if err := os.MkdirAll(noProject, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(tmp, "missing")
+
+	u := New(material.NewTheme())
+	u.cfg.RecentProjects = []string{live, noProject, missing}
+	u.recentCache[live] = recentInfo{title: "保留", ok: true}
+	u.recentCache[noProject] = recentInfo{title: "无工程", ok: false}
+	u.recentCache[missing] = recentInfo{title: "已删除", ok: false}
+
+	u.pruneRecents()
+
+	if got := u.cfg.RecentProjects; len(got) != 1 || got[0] != live {
+		t.Fatalf("recent = %v, want [%s]", got, live)
+	}
+	if _, ok := u.recentCache[noProject]; ok {
+		t.Errorf("cache kept pruned path %s", noProject)
+	}
+	if _, ok := u.recentCache[missing]; ok {
+		t.Errorf("cache kept pruned path %s", missing)
+	}
+	if _, ok := u.recentCache[live]; !ok {
+		t.Errorf("cache dropped live path %s", live)
+	}
+}
+
 // TestLiveSpec verifies the workspace view model is derived from the session
 // rather than the bundled demo data.
 func TestLiveSpec(t *testing.T) {

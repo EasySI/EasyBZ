@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/EasySI/EasyBZ/internal/store"
 )
@@ -16,6 +17,8 @@ type Config struct {
 	AutoSaveSeconds int      `json:"autoSaveSeconds"`
 	ThumbnailSize   int      `json:"thumbnailSize"`
 	RecentProjects  []string `json:"recentProjects"`
+	VideoInterval   int      `json:"videoInterval"`
+	VideoFormat     string   `json:"videoFormat"`
 }
 
 func Default() Config {
@@ -25,11 +28,17 @@ func Default() Config {
 		AutoSaveSeconds: 5,
 		ThumbnailSize:   160,
 		RecentProjects:  []string{},
+		VideoInterval:   5,
+		VideoFormat:     "png",
 	}
 }
 
-// Dir returns the per-user configuration directory for EasyBZ.
+// Dir returns the per-user configuration directory for EasyBZ. EASYBZ_CONFIG_DIR
+// overrides it, which keeps tests from touching the real user configuration.
 func Dir() (string, error) {
+	if dir := strings.TrimSpace(os.Getenv("EASYBZ_CONFIG_DIR")); dir != "" {
+		return dir, nil
+	}
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return "", err

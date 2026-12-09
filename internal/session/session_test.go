@@ -1,6 +1,7 @@
 package session
 
 import (
+	"errors"
 	"image"
 	"image/png"
 	"os"
@@ -124,5 +125,76 @@ func TestMergeRecords(t *testing.T) {
 	st := s2.Compute()
 	if st.Total != 2 || st.Done != 1 || st.Annotations != 1 {
 		t.Fatalf("stats after reopen = %+v", st)
+	}
+}
+
+// TestImportThroughDirLink guards Windows junction / symlinked folder roots
+// (OneDrive's "Known Folder Move" makes Pictures a junction). filepath.WalkDir
+// Lstats the root and would skip such a folder entirely, so the import walk
+// must follow directory links.
+func TestImportThroughDirLink(t *testing.T) {
+	tmp := t.TempDir()
+	real := filepath.Join(tmp, "real")
+	os.MkdirAll(real, 0o755)
+	writePNG(t, filepath.Join(real, "a.png"))
+
+	link := filepath.Join(tmp, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	s, err := Create(filepath.Join(tmp, "ws"), "link", "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	added, err := s.ImportFolder(link)
+	if err != nil {
+		t.Fatalf("import through dir link: %v", err)
+	}
+	if added != 1 || len(s.Records) != 1 {
+		t.Fatalf("added=%d records=%d, want 1", added, len(s.Records))
+	}
+}
+
+// TestImportNestedDirLink covers a junction encountered inside the tree, not
+// just as the chosen root.
+func TestImportNestedDirLink(t *testing.T) {
+	tmp := t.TempDir()
+	real := filepath.Join(tmp, "real")
+	os.MkdirAll(real, 0o755)
+	writePNG(t, filepath.Join(real, "a.png"))
+
+	parent := filepath.Join(tmp, "parent")
+	os.MkdirAll(parent, 0o755)
+	if err := os.Symlink(real, filepath.Join(parent, "pics")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	s, err := Create(filepath.Join(tmp, "ws"), "nested", "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	added, err := s.ImportFolder(parent)
+	if err != nil {
+		t.Fatalf("import nested dir link: %v", err)
+	}
+	if added != 1 || len(s.Records) != 1 {
+		t.Fatalf("added=%d records=%d, want 1", added, len(s.Records))
+	}
+}
+
+// TestImportEmptyFolder ensures a folder with nothing usable reports ErrNoImages
+// instead of pretending the import succeeded.
+func TestImportEmptyFolder(t *testing.T) {
+	tmp := t.TempDir()
+	empty := filepath.Join(tmp, "empty")
+	os.MkdirAll(empty, 0o755)
+
+	s, err := Create(filepath.Join(tmp, "ws"), "empty", "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ImportFolder(empty); !errors.Is(err, ErrNoImages) {
+		t.Fatalf("err = %v, want ErrNoImages", err)
 	}
 }
