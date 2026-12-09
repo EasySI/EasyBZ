@@ -6,4 +6,4 @@ package version
 var Version = "V1.2.0"
 
 // ReleaseDate is the public release date shown in the About dialog.
-var ReleaseDate = "2026-12-09"
+var ReleaseDate = "2026-12-31"
