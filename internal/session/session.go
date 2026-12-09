@@ -35,6 +35,12 @@ type Session struct {
 	// rev increases on every mutation. UI views that cache derived lists (the
 	// filtered image indices) compare it to know when to rebuild.
 	rev uint64
+
+	// idSeq caches the highest annotation number issued per record path so that
+	// adding an annotation is O(1) after a one-time scan of the record's loaded
+	// annotations. Numbers are never reused, which keeps undo/redo snapshots
+	// (which restore whole annotation slices) free of id collisions.
+	idSeq map[string]int
 }
 
 // Revision returns a counter that increases whenever records, annotations or
@@ -516,7 +522,7 @@ func (s *Session) AddAnnotation(a domain.Annotation) error {
 		return errors.New("no current image")
 	}
 	if a.ID == "" {
-		a.ID = nextID(rec)
+		a.ID = s.nextID(rec)
 	}
 	rec.Annotations = append(rec.Annotations, a)
 	if rec.Status == domain.StatusUnlabeled {
@@ -556,13 +562,23 @@ func (s *Session) ReplaceAnnotation(a domain.Annotation) error {
 	return s.AddAnnotation(a)
 }
 
-func nextID(rec *domain.ImageRecord) string {
-	max := 0
-	for _, a := range rec.Annotations {
-		var n int
-		if _, err := fmt.Sscanf(a.ID, "a%d", &n); err == nil && n > max {
-			max = n
+// nextID returns the next unused annotation id for rec. The first call for a
+// record scans its annotations once to pick up ids loaded from disk; later calls
+// increment the cached high-water mark instead of rescanning.
+func (s *Session) nextID(rec *domain.ImageRecord) string {
+	n, ok := s.idSeq[rec.Path]
+	if !ok {
+		for _, a := range rec.Annotations {
+			var v int
+			if _, err := fmt.Sscanf(a.ID, "a%d", &v); err == nil && v > n {
+				n = v
+			}
 		}
 	}
-	return fmt.Sprintf("a%d", max+1)
+	n++
+	if s.idSeq == nil {
+		s.idSeq = make(map[string]int)
+	}
+	s.idSeq[rec.Path] = n
+	return fmt.Sprintf("a%d", n)
 }
