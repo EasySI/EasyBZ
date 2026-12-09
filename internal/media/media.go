@@ -16,6 +16,8 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 
+	"golang.org/x/image/draw"
+
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/tiff"
 	_ "golang.org/x/image/webp"
@@ -92,14 +94,9 @@ func Thumbnail(img image.Image, max int) image.Image {
 		nh = 1
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
-	// Nearest-neighbour is plenty for thumbnails and avoids an x/image/draw
-	// dependency in the hot path.
-	for y := 0; y < nh; y++ {
-		sy := b.Min.Y + y*h/nh
-		for x := 0; x < nw; x++ {
-			sx := b.Min.X + x*w/nw
-			dst.Set(x, y, img.At(sx, sy))
-		}
-	}
+	// ApproxBiLinear is a good speed/quality trade-off for thumbnails. Its
+	// RGBA/NRGBA fast paths also avoid the per-pixel img.At()/Set() interface
+	// dispatch the previous nearest-neighbour loop paid for every sample.
+	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, b, draw.Src, nil)
 	return dst
 }
