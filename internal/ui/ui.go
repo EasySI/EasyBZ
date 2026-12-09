@@ -177,10 +177,12 @@ type UI struct {
 	cfg  config.Config
 	sess *session.Session
 
-	imgs    map[string]sceneImage // full images keyed by absolute path
-	thumbs  map[string]sceneImage // thumbnails keyed by absolute path
-	results chan decodeResult     // completed background decodes
-	pending map[string]bool       // decode keys currently in flight
+	imgs     map[string]sceneImage // full images keyed by absolute path
+	thumbs   map[string]sceneImage // thumbnails keyed by absolute path
+	imgLRU   keyLRU                // last-use order for imgs, drives eviction
+	thumbLRU keyLRU                // last-use order for thumbs, drives eviction
+	results  chan decodeResult     // completed background decodes
+	pending  map[string]bool       // decode keys currently in flight
 	// onDecoded schedules a redraw after a background decode finishes; set by
 	// the app via SetInvalidate.
 	onDecoded func()

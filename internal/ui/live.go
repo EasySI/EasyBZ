@@ -39,6 +39,9 @@ func (u *UI) selectThumb(t wsThumb) {
 
 // openSession installs a freshly opened workspace and resets transient state.
 func (u *UI) openSession(s *session.Session, mode WorkspaceMode) {
+	// Release decoded images from any previously open project before
+	// installing the new one.
+	u.clearImageCache()
 	u.sess = s
 	u.mode = mode
 	u.project = s.Title()
@@ -162,6 +165,7 @@ func (u *UI) rememberRecent(root string) {
 // cached recent-project summaries so they reflect the work just done.
 func (u *UI) closeToWelcome() {
 	u.screen = ScreenWelcome
+	u.clearImageCache()
 	u.recentCache = make(map[string]recentInfo)
 	u.pruneRecents()
 }
