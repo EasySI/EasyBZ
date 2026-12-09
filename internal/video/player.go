@@ -80,17 +80,19 @@ func playerArgs(input string, width, height int, fps float64, at time.Duration) 
 }
 
 func (p *Player) pump(r io.Reader, at time.Duration, fps float64, w, h int) {
-	buf := make([]byte, w*h*4)
 	frameDur := time.Duration(float64(time.Second) / fps)
 	for i := 0; ; i++ {
-		if _, err := io.ReadFull(r, buf); err != nil {
+		// Decode straight into the frame's own pixels. paint.NewImageOp requires
+		// an immutable backing image, so frames cannot share a reusable buffer;
+		// reading directly into img.Pix still drops the intermediate buffer and
+		// the full-frame copy the previous implementation paid per frame.
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		if _, err := io.ReadFull(r, img.Pix); err != nil {
 			if !p.closed.Load() {
 				p.store(Frame{Done: true, At: at + time.Duration(i)*frameDur})
 			}
 			return
 		}
-		img := image.NewRGBA(image.Rect(0, 0, w, h))
-		copy(img.Pix, buf)
 		if p.closed.Load() {
 			return
 		}
