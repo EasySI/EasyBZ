@@ -78,6 +78,9 @@ func (u *UI) statsHead() layout.Widget {
 				)
 			}),
 			spacerFlex(),
+			rigid(u.button("stats.back", "返回标注", "arrowLeft", btnSecondary, btnNormal,
+				func() { u.screen = ScreenWorkspace })),
+			gapW(8),
 			rigid(u.button("stats.export", "导出标注", "download", btnPrimary, btnNormal,
 				func() { u.modal = ModalExport })),
 		)
