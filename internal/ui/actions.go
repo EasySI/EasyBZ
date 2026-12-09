@@ -295,11 +295,7 @@ func (u *UI) saveSettings() {
 	default:
 		u.cfg.ThumbnailSize = 120
 	}
-	if u.cfg.Theme == "system" {
-		u.dark = systemPrefersDark()
-	} else {
-		u.dark = u.cfg.Theme == "dark"
-	}
+	u.syncTheme()
 	if err := config.Save(u.cfg); err != nil {
 		log.Printf("easybz: save config: %v", err)
 	}
@@ -323,7 +319,7 @@ func (u *UI) resetSettings() {
 	def := config.Default()
 	u.cfg.Theme = def.Theme
 	u.cfg.ThumbnailSize = def.ThumbnailSize
-	u.dark = def.Theme == "dark"
+	u.syncTheme()
 	_ = config.Save(u.cfg)
 	u.setSel("set.theme", 0)
 	u.setSel("set.thumb", thumbSel(def.ThumbnailSize))
@@ -331,7 +327,15 @@ func (u *UI) resetSettings() {
 	u.closeModal()
 }
 
-func systemPrefersDark() bool { return false }
+// syncTheme recomputes u.dark from the configured preference, resolving
+// "system" through the OS dark-mode setting.
+func (u *UI) syncTheme() {
+	if u.cfg.Theme == "system" {
+		u.dark = systemPrefersDark()
+		return
+	}
+	u.dark = u.cfg.Theme == "dark"
+}
 
 // toggleTheme flips between light and dark and persists the choice.
 func (u *UI) toggleTheme() {
