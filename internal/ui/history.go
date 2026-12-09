@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/EasySI/EasyBZ/internal/domain"
+	"github.com/EasySI/EasyBZ/internal/session"
 )
 
 // cloneAnnotations makes a deep-enough copy for undo snapshots: point slices
@@ -90,17 +91,26 @@ func (u *UI) redo() {
 	}
 }
 
-// recMatches reports whether rec passes the active status filter and search.
-func (u *UI) recMatches(rec *domain.ImageRecord) bool {
+// visibleCache memoises the record indices matching the current search and
+// status filter, so the sidebar and navigation do not rescan every frame.
+type visibleCache struct {
+	valid   bool
+	sess    *session.Session
+	rev     uint64
+	query   string // trimmed, before lowercasing
+	filter  int
+	indices []int
+}
+
+// recMatches reports whether rec passes the status filter and lowercase query.
+func recMatches(rec *domain.ImageRecord, query string, filter int) bool {
 	if rec == nil {
 		return false
 	}
-	if q := strings.ToLower(strings.TrimSpace(u.ed("ws.search").Text())); q != "" {
-		if !strings.Contains(strings.ToLower(filepath.Base(rec.Path)), q) {
-			return false
-		}
+	if query != "" && !strings.Contains(strings.ToLower(filepath.Base(rec.Path)), query) {
+		return false
 	}
-	switch u.sel("ws.filter") {
+	switch filter {
 	case 1:
 		return rec.Status == domain.StatusUnlabeled
 	case 2:
@@ -112,16 +122,27 @@ func (u *UI) recMatches(rec *domain.ImageRecord) bool {
 }
 
 // visibleIndices returns the record indices passing the current filter/search.
+// The result is cached and only rebuilt when the query, filter or session
+// contents change.
 func (u *UI) visibleIndices() []int {
 	if u.sess == nil {
 		return nil
 	}
+	query := strings.TrimSpace(u.ed("ws.search").Text())
+	filter := u.sel("ws.filter")
+	rev := u.sess.Revision()
+	c := &u.vis
+	if c.valid && c.sess == u.sess && c.rev == rev && c.query == query && c.filter == filter {
+		return c.indices
+	}
+	q := strings.ToLower(query)
 	out := make([]int, 0, len(u.sess.Records))
 	for i, rec := range u.sess.Records {
-		if u.recMatches(rec) {
+		if recMatches(rec, q, filter) {
 			out = append(out, i)
 		}
 	}
+	c.valid, c.sess, c.rev, c.query, c.filter, c.indices = true, u.sess, rev, query, filter, out
 	return out
 }
 
