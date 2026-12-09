@@ -128,7 +128,7 @@ func (u *UI) welcomeLeftContent() layout.Widget {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				rigid(func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-						rigid(u.logo(46, 20, "E")),
+						rigid(u.appMark(46)),
 						gapW(12),
 						rigid(func(gtx layout.Context) layout.Dimensions {
 							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
