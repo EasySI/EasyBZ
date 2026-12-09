@@ -15,6 +15,17 @@ import (
 	"github.com/EasySI/EasyBZ/internal/store"
 )
 
+// report logs a failed operation and surfaces a short toast so an error that
+// previously only reached the log is visible. The toast states only that it
+// failed; details stay in the log.
+func (u *UI) report(action string, err error) {
+	if err == nil {
+		return
+	}
+	log.Printf("easybz: %s: %v", action, err)
+	u.notify(noticeAmber, "alert", action+"失败")
+}
+
 // defaultRoot picks a fresh workspace directory under the user's home folder.
 func defaultRoot(name string) string {
 	name = strings.TrimSpace(name)
@@ -53,7 +64,7 @@ func (u *UI) createProject() {
 	copyImages := u.sel("np.store") == 0
 	s, err := session.Create(root, name, "", copyImages)
 	if err != nil {
-		log.Printf("easybz: create workspace %s: %v", root, err)
+		u.report("新建工作区", err)
 		return
 	}
 	// Persist the label set configured in the form onto the new project.
@@ -61,7 +72,7 @@ func (u *UI) createProject() {
 	u.npSyncEditor(u.sel("np.labelsel")) // commit any in-flight edits
 	s.Project.Labels = append([]domain.Label(nil), u.npLabels...)
 	if err := s.SaveProject(); err != nil {
-		log.Printf("easybz: save labels for %s: %v", root, err)
+		u.report("保存项目标签", err)
 	}
 	u.npInited = false
 	u.setSel("np.labelsel", 0)
@@ -73,6 +84,7 @@ func (u *UI) createProject() {
 		mode = ModeMask
 	}
 	u.openSession(s, mode)
+	u.notify(noticeGreen, "check", "创建成功")
 }
 
 // openOrImportFolder inspects a chosen directory: an existing workspace is
@@ -141,17 +153,18 @@ func (u *UI) importImages(dir string) {
 		name := filepath.Base(filepath.Clean(dir))
 		s, err := session.Create(defaultRoot(name), name, dir, false)
 		if err != nil {
-			log.Printf("easybz: create workspace for %s: %v", dir, err)
+			u.report("新建工作区", err)
 			return
 		}
 		u.openSession(s, inferMode(s))
 		return
 	}
 	if err := u.sess.ImportFolder(dir); err != nil {
-		log.Printf("easybz: import folder %s: %v", dir, err)
+		u.report("导入图片", err)
 		return
 	}
 	u.afterImport()
+	u.notify(noticeGreen, "check", "导入成功")
 }
 
 // importDataset reads an external annotation dataset and merges it into the
@@ -159,7 +172,7 @@ func (u *UI) importImages(dir string) {
 func (u *UI) importDataset(dir string, f formats.Format) {
 	records, err := formats.Import(context.Background(), f, dir, formats.ImportOptions{})
 	if err != nil {
-		log.Printf("easybz: import %s dataset %s: %v", f, dir, err)
+		u.report("导入数据集", err)
 		return
 	}
 	created := false
@@ -169,14 +182,14 @@ func (u *UI) importDataset(dir string, f formats.Format) {
 		// annotations are preserved (ImportFolder would strip them).
 		s, err := session.Create(defaultRoot(name), name, "", false)
 		if err != nil {
-			log.Printf("easybz: create workspace for %s: %v", dir, err)
+			u.report("新建工作区", err)
 			return
 		}
 		u.openSession(s, inferMode(s))
 		created = true
 	}
 	if _, err := u.sess.MergeRecords(records); err != nil {
-		log.Printf("easybz: merge imported records: %v", err)
+		u.report("合并导入记录", err)
 		return
 	}
 	if created {
@@ -187,6 +200,7 @@ func (u *UI) importDataset(dir string, f formats.Format) {
 		}
 	}
 	u.afterImport()
+	u.notify(noticeGreen, "check", "导入成功")
 }
 
 // afterImport resets the active-index view and leaves the import dialog.
@@ -226,10 +240,11 @@ func (u *UI) doExport() {
 		OnlyDone:   scope == 0,
 	}
 	if err := formats.Export(context.Background(), f, dir, u.sess.Project, images, opts); err != nil {
-		log.Printf("easybz: export %s to %s: %v", f, dir, err)
+		u.report("导出", err)
 		return
 	}
 	u.closeModal()
+	u.notify(noticeGreen, "check", "导出成功")
 }
 
 // exportIncludes reports whether rec is in the export scope selected in the
@@ -297,7 +312,7 @@ func (u *UI) saveSettings() {
 	}
 	u.syncTheme()
 	if err := config.Save(u.cfg); err != nil {
-		log.Printf("easybz: save config: %v", err)
+		u.report("保存设置", err)
 	}
 	u.closeModal()
 }
@@ -348,7 +363,7 @@ func (u *UI) toggleTheme() {
 		u.setSel("set.theme", 0)
 	}
 	if err := config.Save(u.cfg); err != nil {
-		log.Printf("easybz: save config: %v", err)
+		u.report("保存设置", err)
 	}
 }
 
