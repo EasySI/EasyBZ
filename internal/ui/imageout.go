@@ -318,9 +318,17 @@ func (u *UI) drawAnnotationsRGBA(dst *image.RGBA, rec *domain.ImageRecord) {
 			fillCircleRGBA(dst, p.X, p.Y, r, withA(col, 0x33))
 			fillCircleRGBA(dst, p.X, p.Y, r*0.6, col)
 		case domain.ShapeMask:
+			// Composite the coloured mask bitmap over the image, then outline its
+			// bounding box so the region is legible even where the fill is light.
+			if abs := u.maskAbsPath(a.MaskPath); abs != "" {
+				if m, err := media.Decode(abs); err == nil {
+					draw.Draw(dst, dst.Bounds(), m, m.Bounds().Min, draw.Over)
+				}
+			}
 			b := a.Bounds()
-			pts := rectPoints(b)
-			strokePolyRGBA(dst, pts, true, sw, col)
+			if b.Width() > 0 && b.Height() > 0 {
+				strokePolyRGBA(dst, rectPoints(b), true, sw, col)
+			}
 		}
 	}
 }

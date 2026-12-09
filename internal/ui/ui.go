@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image"
+	"image/color"
 	"log"
 	"time"
 
@@ -58,12 +59,31 @@ type canvasState struct {
 	movePts    []domain.Point
 	moveCenter *domain.Point
 
+	// brush / eraser mask stroke
+	mask maskState
+
 	// last pointer position in image pixels, for the status bar
 	px, py int
 	hover  bool
 
 	// re-registered every frame; a stable address is all Gio needs.
 	tag byte
+}
+
+// maskState tracks an in-progress brush or eraser stroke. buf is the
+// image-sized RGBA layer being edited; for a brush it starts empty and is
+// committed as a new mask, for an eraser it is the target mask loaded from
+// disk and rewritten on release.
+type maskState struct {
+	active     bool
+	erase      bool
+	buf        *image.RGBA
+	col        color.NRGBA
+	label      string
+	targetID   string // eraser: annotation being thinned
+	imgW, imgH int    // image pixel dimensions, for buffer mapping
+	last       domain.Point
+	hasLast    bool
 }
 
 // Screen identifies the top-level page being shown.
