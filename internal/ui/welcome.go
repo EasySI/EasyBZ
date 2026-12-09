@@ -144,7 +144,7 @@ func (u *UI) welcomeLeftContent() layout.Widget {
 				gapH(16),
 				rigid(u.limitWidth(390, func(gtx layout.Context) layout.Dimensions {
 					l := u.label(13.5, font.Normal, withA(u.pal.White, 0xad),
-						"为个人而生的跨平台图像标注工具。纯 Go 构建，完全离线，键盘流操作，兼容主流数据集格式。")
+						"为个人而生的跨平台图像标注工具。纯 Go 构建，完全离线，键盘流操作，兼容主流数据集格式，内置视频抽帧与图片格式转换。")
 					return l.Layout(gtx)
 				})),
 				gapH(22),
