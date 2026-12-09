@@ -166,18 +166,39 @@ func (u *UI) labelColor(name string) color.NRGBA {
 	return paletteColor(h)
 }
 
-// toolsForMode lists the shape tools that actually create annotations. Brush,
-// eraser and rotated-rect have no commit path yet, so they are not offered.
+// toolsForMode lists the shape tools that actually create annotations. Rotated
+// rect still has no commit path, so it is not offered; brush and eraser are
+// limited to the modes that actually edit masks.
 func toolsForMode(mode WorkspaceMode) []wsTool {
-	return []wsTool{
-		{"选择", "cursor", "V"}, {"矩形", "square", "R"}, {"多边形", "polygon", "P"},
-		{"关键点", "point", "K"}, {"折线", "polyline", "L"},
+	switch mode {
+	case ModeMask:
+		return []wsTool{
+			{"选择", "cursor", "V"}, {"画笔", "brush", "B"}, {"橡皮", "eraser", "E"},
+			{"多边形", "polygon", "P"}, {"关键点", "point", "K"}, {"折线", "polyline", "L"},
+		}
+	case ModeSegmentation:
+		return []wsTool{
+			{"选择", "cursor", "V"}, {"矩形", "square", "R"}, {"多边形", "polygon", "P"},
+			{"关键点", "point", "K"}, {"折线", "polyline", "L"}, {"掩码", "brush", "B"},
+		}
+	default:
+		return []wsTool{
+			{"选择", "cursor", "V"}, {"矩形", "square", "R"}, {"多边形", "polygon", "P"},
+			{"关键点", "point", "K"}, {"折线", "polyline", "L"},
+		}
 	}
 }
 
 func canvasIconsForMode(mode WorkspaceMode) (a, b []string) {
-	return []string{"cursor", "square", "polygon"},
-		[]string{"zoomOut", "zoomIn", "fit"}
+	zoom := []string{"zoomOut", "zoomIn", "fit"}
+	switch mode {
+	case ModeMask:
+		return []string{"cursor", "brush", "eraser"}, zoom
+	case ModeSegmentation:
+		return []string{"cursor", "square", "polygon", "brush"}, zoom
+	default:
+		return []string{"cursor", "square", "polygon"}, zoom
+	}
 }
 
 // liveSpec derives the workspace view model from the open session.

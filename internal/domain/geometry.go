@@ -54,6 +54,12 @@ func (a Annotation) Bounds() Rect {
 				MaxY: a.Center.Y + hh,
 			}
 		}
+	case ShapeMask:
+		// Masks record their painted bounding box as two corner points so hit
+		// testing and label placement work without decoding the mask bitmap.
+		if len(a.Points) >= 2 {
+			return NewRect(a.Points[0], a.Points[1])
+		}
 	}
 	return Rect{}
 }
