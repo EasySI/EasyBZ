@@ -4,6 +4,7 @@ package media
 
 import (
 	"errors"
+	"fmt"
 	"image"
 	"io"
 	"os"
@@ -51,13 +52,30 @@ func Config(path string) (w, h int, err error) {
 	return cfg.Width, cfg.Height, nil
 }
 
-// Decode reads and decodes a full image from path.
+// maxPixels bounds the raster size a single decode may allocate. It guards
+// against decompression bombs — small files whose header declares an enormous
+// image (e.g. a 50000x50000 PNG) that would otherwise exhaust memory.
+const maxPixels = int64(100_000_000) // 100 megapixels
+
+// Decode reads and decodes a full image from path. The header is inspected
+// first and oversized images are rejected before any pixel buffer is allocated.
 func Decode(path string) (image.Image, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+	cfg, _, err := image.DecodeConfig(f)
+	if err != nil {
+		return nil, err
+	}
+	if int64(cfg.Width)*int64(cfg.Height) > maxPixels {
+		return nil, fmt.Errorf("图片尺寸过大：%d×%d", cfg.Width, cfg.Height)
+	}
+	// DecodeConfig consumed the header; rewind so the full decode starts over.
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
 	img, _, err := image.Decode(f)
 	return img, err
 }
