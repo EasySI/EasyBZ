@@ -28,6 +28,52 @@ func decodeKey(path string, thumb bool) string {
 	return "i:" + path
 }
 
+// decodeJob is one queued background decode.
+type decodeJob struct {
+	path  string
+	thumb bool
+	max   int // thumbnail bounding size
+}
+
+// decodeWorkers bounds how many images are decoded at once. Without a cap a
+// burst of cache misses (scrolling a large workspace) would spawn hundreds of
+// goroutines, each holding a decoded image in memory.
+const (
+	decodeWorkers = 4
+	decodeQueue   = 64
+)
+
+// ensureDecodeWorkers lazily starts the fixed-size decode pool on first use. It
+// runs on the UI goroutine, so the pool is created exactly once.
+func (u *UI) ensureDecodeWorkers() {
+	if u.jobs != nil {
+		return
+	}
+	u.jobs = make(chan decodeJob, decodeQueue)
+	for i := 0; i < decodeWorkers; i++ {
+		go u.decodeWorker()
+	}
+}
+
+// decodeWorker decodes queued jobs and posts results back to the UI goroutine.
+// It only writes to the results channel, keeping the caches and pending map
+// owned by the UI goroutine.
+func (u *UI) decodeWorker() {
+	for job := range u.jobs {
+		res := decodeResult{key: job.path, thumb: job.thumb}
+		if img, err := media.Decode(job.path); err == nil {
+			if job.thumb {
+				img = media.Thumbnail(img, job.max)
+			}
+			res.img, res.ok = img, true
+		}
+		u.results <- res
+		if u.onDecoded != nil {
+			u.onDecoded() // schedule a frame so the result is drained promptly
+		}
+	}
+}
+
 // LRU caps bound how many decoded images stay in memory. Full images are large
 // (often several MB each) so only a handful are retained; thumbnails are small
 // enough that a whole sidebar window plus scroll margin fits.
@@ -132,24 +178,19 @@ func (u *UI) scheduleDecode(path string, thumb bool) {
 	if u.pending[k] {
 		return
 	}
+	u.ensureDecodeWorkers()
 	u.pending[k] = true
 	max := u.cfg.ThumbnailSize
 	if max <= 0 {
 		max = 320
 	}
-	go func() {
-		res := decodeResult{key: path, thumb: thumb}
-		if img, err := media.Decode(path); err == nil {
-			if thumb {
-				img = media.Thumbnail(img, max)
-			}
-			res.img, res.ok = img, true
-		}
-		u.results <- res
-		if u.onDecoded != nil {
-			u.onDecoded() // schedule a frame so the result is drained promptly
-		}
-	}()
+	select {
+	case u.jobs <- decodeJob{path: path, thumb: thumb, max: max}:
+	default:
+		// Queue is full: drop the request and unmark it so a later frame
+		// retries once the backlog drains.
+		delete(u.pending, k)
+	}
 }
 
 // drainDecodes moves any completed background decodes into the caches. It runs
