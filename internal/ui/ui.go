@@ -447,7 +447,7 @@ func (u *UI) overlayDismiss() layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		ck := u.clk("modal.dismiss")
 		if u.clicked(gtx, ck) {
-			u.modal = ModalNone
+			u.closeModal()
 		}
 		return ck.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Dimensions{Size: gtx.Constraints.Max}
@@ -455,7 +455,14 @@ func (u *UI) overlayDismiss() layout.Widget {
 	}
 }
 
-func (u *UI) closeModal() { u.modal = ModalNone }
+func (u *UI) closeModal() {
+	// Release the generated data URI so a closed Base64 dialog does not keep a
+	// potentially large string alive.
+	if u.modal == ModalBase64 {
+		u.b64 = base64State{}
+	}
+	u.modal = ModalNone
+}
 
 func (u *UI) baseScreen() layout.Widget {
 	switch u.screen {
