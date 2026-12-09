@@ -52,6 +52,10 @@ func (u *UI) inputField(key, value string) layout.Widget {
 			e.Color = u.pal.Text
 			e.HintColor = u.pal.Text3
 			e.Font.Typeface = fontFamily
+			// box() zeroes Min.X for fillX layouts, which collapses an empty
+			// editor to a few pixels so clicks never reach its hit area. Give
+			// the editor the full field width so it is focusable and typable.
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return e.Layout(gtx)
 		})(gtx)
 	}

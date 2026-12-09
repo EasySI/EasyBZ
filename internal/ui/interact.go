@@ -151,6 +151,16 @@ func (u *UI) drawOneAnnotation(gtx layout.Context, rec *domain.ImageRecord, a do
 		u.segLabel(gtx, int(p.X)+8, int(p.Y)-6, a.Label, "", col)
 
 	case domain.ShapeMask:
+		// While erasing this mask, the in-memory buffer is drawn instead so the
+		// erased pixels disappear live without rewriting the file every frame.
+		if u.canvas.mask.active && u.canvas.mask.erase && a.ID == u.canvas.mask.targetID {
+			return
+		}
+		if abs := u.maskAbsPath(a.MaskPath); abs != "" {
+			if img, ok := u.imageOp(abs); ok {
+				sceneFill(gtx, img, image.Rect(0, 0, fw, fh))
+			}
+		}
 		r := u.frameRect(rec, fw, fh, a.Bounds())
 		if r.Empty() {
 			return
@@ -193,6 +203,11 @@ func paintFill(gtx layout.Context, r image.Rectangle, col color.NRGBA) {
 }
 
 func (u *UI) drawInProgress(gtx layout.Context, rec *domain.ImageRecord, fw, fh int) {
+	// The live brush/eraser layer, uploaded fresh each frame while dragging.
+	if u.canvas.mask.active && u.canvas.mask.buf != nil {
+		layer := sceneImage{op: paint.NewImageOp(u.canvas.mask.buf), size: u.canvas.mask.buf.Bounds().Size()}
+		sceneFill(gtx, layer, image.Rect(0, 0, fw, fh))
+	}
 	col := u.labelColor(u.currentLabelName())
 	if u.canvas.drawing {
 		r := u.frameRect(rec, fw, fh, domain.NewRect(u.canvas.start, u.canvas.cur))
@@ -335,7 +350,9 @@ func (u *UI) handleCanvasInput(gtx layout.Context, rec *domain.ImageRecord, W, H
 			u.canvas.pressPointAnn = ""
 			u.canvas.panning = false
 			// A primary press on a zoomed frame may turn into a long-press pan.
-			u.canvas.panCandidate = canPan && pe.Buttons.Contain(pointer.ButtonPrimary)
+			// Brush/eraser strokes own the drag, so they never enter pan mode.
+			u.canvas.panCandidate = canPan && pe.Buttons.Contain(pointer.ButtonPrimary) &&
+				kind != "brush" && kind != "eraser"
 			u.canvas.downPos = canvasPos
 			u.canvas.downTime = pe.Time
 			u.canvas.movedEarly = !u.canvas.panCandidate
@@ -380,6 +397,10 @@ func (u *UI) handleCanvasInput(gtx layout.Context, rec *domain.ImageRecord, W, H
 				}
 				u.canvas.movedEarly = true
 			}
+			if u.canvas.mask.active {
+				u.maskPaint(ip)
+				gtx.Execute(op.InvalidateCmd{})
+			}
 			if u.canvas.drawing {
 				u.canvas.cur = ip
 			}
@@ -411,6 +432,7 @@ func (u *UI) beginPan(canvasPos f32.Point) {
 	u.canvas.panLast = canvasPos
 	u.canvas.drawing = false
 	u.canvas.moving = false
+	u.cancelMask()
 	if u.canvas.pressAddedVertex && len(u.canvas.poly) > 0 {
 		u.canvas.poly = u.canvas.poly[:len(u.canvas.poly)-1]
 		u.canvas.pressAddedVertex = false
@@ -515,12 +537,19 @@ func (u *UI) canvasPress(rec *domain.ImageRecord, ip domain.Point, kind string) 
 		if u.selAnn != "" {
 			u.beginMove(rec, ip)
 		}
+	case "brush":
+		u.startBrush(rec, ip)
+	case "eraser":
+		u.startEraser(rec, ip)
 	default:
-		// brush/eraser/rotate have no commit path in this build.
+		// rotate has no commit path in this build.
 	}
 }
 
 func (u *UI) canvasRelease(rec *domain.ImageRecord, ip domain.Point) {
+	if u.canvas.mask.active {
+		u.finishMask(rec)
+	}
 	if u.canvas.drawing {
 		u.canvas.drawing = false
 		start, cur := u.canvas.start, ip
@@ -543,6 +572,11 @@ func (u *UI) beginMove(rec *domain.ImageRecord, ip domain.Point) {
 		a := &rec.Annotations[i]
 		if a.ID != u.selAnn {
 			continue
+		}
+		if a.Type == domain.ShapeMask {
+			// Moving a mask would desync its bitmap from the annotation bounds;
+			// only the eraser edits masks in this build.
+			return
 		}
 		u.pushUndo(rec.Annotations)
 		u.canvas.moving = true
@@ -648,6 +682,7 @@ func (u *UI) handlePlainKey(ke key.Event) {
 		u.canvas.poly = nil
 		u.canvas.drawing = false
 		u.canvas.moving = false
+		u.cancelMask()
 		u.selAnn = ""
 	case key.NameLeftArrow:
 		u.prevImage()
