@@ -2,6 +2,7 @@ package formats
 
 import (
 	"context"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
@@ -85,6 +86,75 @@ func TestRoundTrip(t *testing.T) {
 				t.Fatalf("imported %d annotations, want >= %d", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestRotatedRectExport verifies rotated rectangles keep their angle as a
+// four-corner polygon in LabelMe and COCO instead of collapsing to an AABB.
+func TestRotatedRectExport(t *testing.T) {
+	srcDir := t.TempDir()
+	imgPath := makeImage(t, srcDir, "frame.png")
+	rec := *domain.NewImageRecord(imgPath, 64, 48)
+	rec.Status = domain.StatusDone
+	center := domain.Point{X: 32, Y: 24}
+	size := domain.Size{W: 20, H: 10}
+	a := domain.NewAnnotation("r1", domain.ShapeRotatedRect, "car", nil)
+	a.Center = &center
+	a.Size = &size
+	a.Angle = 30
+	rec.Annotations = []domain.Annotation{a}
+
+	proj := domain.NewProject("test", srcDir, domain.ImageModeReference)
+	proj.Labels = []domain.Label{{Name: "car"}}
+
+	lmDir := t.TempDir()
+	if err := Export(context.Background(), FormatLabelMe, lmDir, proj,
+		[]domain.ImageRecord{rec}, ExportOptions{}); err != nil {
+		t.Fatalf("labelme export: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(lmDir, "frame.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lf labelMeFile
+	if err := json.Unmarshal(data, &lf); err != nil {
+		t.Fatal(err)
+	}
+	if len(lf.Shapes) != 1 {
+		t.Fatalf("labelme shapes = %d, want 1", len(lf.Shapes))
+	}
+	if lf.Shapes[0].ShapeType != "polygon" || len(lf.Shapes[0].Points) != 4 {
+		t.Fatalf("labelme rotated rect = %q with %d points, want polygon with 4",
+			lf.Shapes[0].ShapeType, len(lf.Shapes[0].Points))
+	}
+
+	cocoDir := t.TempDir()
+	if err := Export(context.Background(), FormatCOCO, cocoDir, proj,
+		[]domain.ImageRecord{rec}, ExportOptions{}); err != nil {
+		t.Fatalf("coco export: %v", err)
+	}
+	data, err = os.ReadFile(filepath.Join(cocoDir, "annotations.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc cocoDoc
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Annotations) != 1 {
+		t.Fatalf("coco annotations = %d, want 1", len(doc.Annotations))
+	}
+	ca := doc.Annotations[0]
+	if len(ca.BBox) != 4 {
+		t.Fatalf("coco bbox = %v, want 4 values", ca.BBox)
+	}
+	rings, ok := ca.Segmentation.([]any)
+	if !ok || len(rings) != 1 {
+		t.Fatalf("coco segmentation = %v, want one ring", ca.Segmentation)
+	}
+	ring, ok := rings[0].([]any)
+	if !ok || len(ring) != 8 {
+		t.Fatalf("coco polygon = %v, want 8 values (4 corners)", rings[0])
 	}
 }
 
