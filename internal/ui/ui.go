@@ -222,10 +222,10 @@ func New(theme *material.Theme) *UI {
 	}
 	if cfg, err := config.Load(); err == nil {
 		u.cfg = cfg
-		u.dark = cfg.Theme == "dark"
 	} else {
 		u.cfg = config.Default()
 	}
+	u.syncTheme()
 	switch u.cfg.Theme {
 	case "dark":
 		u.setSel("set.theme", 1)
