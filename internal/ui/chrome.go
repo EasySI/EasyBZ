@@ -87,7 +87,7 @@ func (u *UI) titleBar(project, save string) layout.Widget {
 			if project != "" {
 				children = append(children,
 					rigid(u.iconButton("title.back", "arrowLeft", 30, u.pal.Text2,
-						func() { u.closeToWelcome() })), gapW(6))
+						func() { u.titleBack() })), gapW(6))
 			}
 			children = append(children, layout.Flexed(1, center))
 			// Only draw the custom window buttons when the OS is not drawing
@@ -362,6 +362,8 @@ func (u *UI) menuDefs() [][]menuItem {
 		{key: "zin", label: "放大", hint: "Ctrl++", on: func() { u.zoomStep(25) }},
 		{key: "zout", label: "缩小", hint: "Ctrl+-", on: func() { u.zoomStep(-25) }},
 		{key: "fit", label: "适应窗口", on: func() { u.zoomPct = 100 }},
+		{sep: true},
+		{key: "stats", label: "统计与质检", on: maybe(hasSess, u.openStatistics)},
 		{sep: true},
 		{key: "cross", label: "显示十字线", hint: onOff(cross.Value), on: func() { cross.Value = !cross.Value }},
 		{sep: true},

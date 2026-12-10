@@ -120,6 +120,26 @@ func (u *UI) closeToWelcome() {
 	u.recentCache = make(map[string]recentInfo)
 }
 
+// openStatistics switches to the analytics & QA page. It is a no-op without an
+// open workspace, since the page is derived entirely from the live session.
+func (u *UI) openStatistics() {
+	if u.sess == nil {
+		return
+	}
+	u.stats = nil // force a fresh snapshot on the next frame
+	u.screen = ScreenStatistics
+}
+
+// titleBack handles the title-bar back arrow: from the statistics page it
+// returns to the workspace, otherwise it returns to the welcome screen.
+func (u *UI) titleBack() {
+	if u.screen == ScreenStatistics {
+		u.screen = ScreenWorkspace
+		return
+	}
+	u.closeToWelcome()
+}
+
 func statusInfo(st domain.ImageStatus) (string, pillKind) {
 	switch st {
 	case domain.StatusDone:

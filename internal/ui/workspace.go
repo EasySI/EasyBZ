@@ -262,6 +262,8 @@ func (u *UI) wsToolbar(spec wsSpec) layout.Widget {
 			children = append(children, rigid(u.iconButton("ws.cross", "crosshair", 34, crossCol,
 				func() { crossB.Value = !crossB.Value })))
 			children = append(children, spacerFlex())
+			children = append(children, rigid(u.button("ws.stats", "统计", "chart", btnGhost, btnNormal,
+				u.openStatistics)), gapW(8))
 			children = append(children, rigid(u.button("ws.crop", "裁剪", "scan", btnGhost, btnNormal,
 				u.startCrop)), gapW(8))
 			children = append(children, rigid(u.button("ws.import", "导入", "download", btnGhost, btnNormal,
