@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -124,6 +125,27 @@ func copyFile(src, dst string) error {
 	return out.Close()
 }
 
+// rotatedRectCorners returns the four corners of a rotated rectangle in image
+// pixels, matching the on-canvas rendering. Order is TL, TR, BR, BL.
+func rotatedRectCorners(a domain.Annotation) []domain.Point {
+	if a.Center == nil || a.Size == nil {
+		return nil
+	}
+	cx, cy := a.Center.X, a.Center.Y
+	hw, hh := a.Size.W/2, a.Size.H/2
+	rad := a.Angle * math.Pi / 180
+	cos, sin := math.Cos(rad), math.Sin(rad)
+	local := [][2]float64{{-hw, -hh}, {hw, -hh}, {hw, hh}, {-hw, hh}}
+	out := make([]domain.Point, 0, 4)
+	for _, l := range local {
+		out = append(out, domain.Point{
+			X: cx + l[0]*cos - l[1]*sin,
+			Y: cy + l[0]*sin + l[1]*cos,
+		})
+	}
+	return out
+}
+
 // ---------- LabelMe ----------
 
 type labelMeShape struct {
@@ -163,10 +185,18 @@ func exportLabelMe(dir string, images []domain.ImageRecord, opts ExportOptions) 
 				sh.ShapeType = "linestrip"
 			case domain.ShapePoint:
 				sh.ShapeType = "point"
+			case domain.ShapeRotatedRect:
+				// LabelMe has no rotated-rectangle type; emit the four corners
+				// as a polygon so the rotation survives the round-trip.
+				sh.ShapeType = "polygon"
 			default:
 				sh.ShapeType = string(a.Type)
 			}
-			for _, p := range a.Points {
+			pts := a.Points
+			if a.Type == domain.ShapeRotatedRect {
+				pts = rotatedRectCorners(a)
+			}
+			for _, p := range pts {
 				sh.Points = append(sh.Points, []float64{p.X, p.Y})
 			}
 			lf.Shapes = append(lf.Shapes, sh)
@@ -309,10 +339,25 @@ func exportCOCO(dir string, project *domain.Project, images []domain.ImageRecord
 					seg = append(seg, p.X, p.Y)
 				}
 				ca.Segmentation = [][]float64{seg}
-			case domain.ShapeRectangle, domain.ShapeRotatedRect:
+			case domain.ShapeRectangle:
 				b := a.Bounds()
 				ca.BBox = []float64{b.MinX, b.MinY, b.Width(), b.Height()}
 				ca.Area = b.Area()
+			case domain.ShapeRotatedRect:
+				// COCO segmentation keeps the true rotated outline; bbox stays
+				// axis-aligned and area is the rectangle's real W×H area.
+				corners := rotatedRectCorners(a)
+				if len(corners) == 0 {
+					continue
+				}
+				seg := make([]float64, 0, len(corners)*2)
+				for _, p := range corners {
+					seg = append(seg, p.X, p.Y)
+				}
+				ca.Segmentation = [][]float64{seg}
+				b := a.Bounds()
+				ca.BBox = []float64{b.MinX, b.MinY, b.Width(), b.Height()}
+				ca.Area = a.Size.W * a.Size.H
 			default:
 				b := a.Bounds()
 				if b.Width() <= 0 || b.Height() <= 0 {
@@ -443,6 +488,8 @@ func exportYOLO(dir string, project *domain.Project, images []domain.ImageRecord
 			if !ok {
 				continue
 			}
+			// YOLO TXT export only supports axis-aligned boxes, so rotated
+			// rectangles are written as their bounding box (angle dropped).
 			bb := a.Bounds()
 			if bb.Width() <= 0 || bb.Height() <= 0 {
 				continue
@@ -614,6 +661,8 @@ func exportVOC(dir string, images []domain.ImageRecord, opts ExportOptions) erro
 		w, h := dims(rec)
 		doc := vocDoc{Filename: filepath.Base(rec.Path), Width: w, Height: h}
 		for _, a := range rec.Annotations {
+			// VOC only supports axis-aligned boxes, so rotated rectangles are
+			// written as their bounding box (angle dropped).
 			b := a.Bounds()
 			if b.Width() <= 0 || b.Height() <= 0 {
 				continue
