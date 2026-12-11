@@ -42,6 +42,9 @@ func runWindow() error {
 	theme := material.NewTheme()
 	view := ui.New(theme)
 	view.SetWindowAction(func(a system.Action) { w.Perform(a) })
+	// Background image decodes ask for a redraw when they complete so their
+	// placeholders are replaced promptly. Window.Invalidate is concurrency-safe.
+	view.SetInvalidate(w.Invalidate)
 
 	var ops op.Ops
 	for {
