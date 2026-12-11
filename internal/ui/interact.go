@@ -613,12 +613,49 @@ func (u *UI) canvasDragMove(rec *domain.ImageRecord, ip domain.Point) {
 	}
 }
 
+// pointInPolygon reports whether p lies inside the closed polygon using the
+// even-odd (ray casting) rule. Degenerate polygons always report false.
+func pointInPolygon(pts []domain.Point, p domain.Point) bool {
+	if len(pts) < 3 {
+		return false
+	}
+	inside := false
+	j := len(pts) - 1
+	for i := 0; i < len(pts); i++ {
+		xi, yi := pts[i].X, pts[i].Y
+		xj, yj := pts[j].X, pts[j].Y
+		if (yi > p.Y) != (yj > p.Y) {
+			x := (xj-xi)*(p.Y-yi)/(yj-yi) + xi
+			if p.X < x {
+				inside = !inside
+			}
+		}
+		j = i
+	}
+	return inside
+}
+
+// hitTest returns the topmost annotation under ip. Polygons and rotated
+// rectangles use exact point-in-polygon testing so clicks in their empty
+// corners do not select them; other shapes keep the cheap bounding-box test.
 func (u *UI) hitTest(rec *domain.ImageRecord, ip domain.Point) string {
 	if rec == nil {
 		return ""
 	}
 	for i := len(rec.Annotations) - 1; i >= 0; i-- {
 		a := rec.Annotations[i]
+		switch a.Type {
+		case domain.ShapePolygon:
+			if pointInPolygon(a.Points, ip) {
+				return a.ID
+			}
+			continue
+		case domain.ShapeRotatedRect:
+			if a.Center != nil && a.Size != nil && pointInPolygon(rotatedCorners(a), ip) {
+				return a.ID
+			}
+			continue
+		}
 		b := a.Bounds()
 		if ip.X >= b.MinX && ip.X <= b.MaxX && ip.Y >= b.MinY && ip.Y <= b.MaxY {
 			return a.ID
