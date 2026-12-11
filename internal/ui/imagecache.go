@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"image"
 	"image/color"
 	"strconv"
 	"strings"
@@ -10,8 +11,26 @@ import (
 	"github.com/EasySI/EasyBZ/internal/media"
 )
 
-// imageOp loads and caches the full-resolution image at path. A missing or
-// undecodable file is cached as an empty entry so we do not retry every frame.
+// decodeResult is delivered by a background decoder to the UI goroutine.
+type decodeResult struct {
+	key   string
+	thumb bool
+	img   image.Image
+	ok    bool
+}
+
+// decodeKey distinguishes full-image requests from thumbnail requests for the
+// same path.
+func decodeKey(path string, thumb bool) string {
+	if thumb {
+		return "t:" + path
+	}
+	return "i:" + path
+}
+
+// imageOp returns the cached full-resolution image at path. On a cache miss it
+// schedules a background decode and returns false so the caller can draw a
+// placeholder; a later frame swaps in the real image.
 func (u *UI) imageOp(path string) (sceneImage, bool) {
 	if path == "" {
 		return sceneImage{}, false
@@ -19,17 +38,12 @@ func (u *UI) imageOp(path string) (sceneImage, bool) {
 	if s, ok := u.imgs[path]; ok {
 		return s, s.size.X > 0
 	}
-	img, err := media.Decode(path)
-	if err != nil {
-		u.imgs[path] = sceneImage{}
-		return sceneImage{}, false
-	}
-	s := sceneImage{op: paint.NewImageOp(img), size: img.Bounds().Size()}
-	u.imgs[path] = s
-	return s, true
+	u.scheduleDecode(path, false)
+	return sceneImage{}, false
 }
 
-// thumbOp loads and caches a downscaled thumbnail for path.
+// thumbOp returns the cached downscaled thumbnail for path, scheduling a
+// background decode on a miss.
 func (u *UI) thumbOp(path string) (sceneImage, bool) {
 	if path == "" {
 		return sceneImage{}, false
@@ -37,19 +51,73 @@ func (u *UI) thumbOp(path string) (sceneImage, bool) {
 	if s, ok := u.thumbs[path]; ok {
 		return s, s.size.X > 0
 	}
-	img, err := media.Decode(path)
-	if err != nil {
-		u.thumbs[path] = sceneImage{}
-		return sceneImage{}, false
+	u.scheduleDecode(path, true)
+	return sceneImage{}, false
+}
+
+// scheduleDecode starts a background decode for path unless one is already in
+// flight. It must run on the UI goroutine; the worker only sends its result on
+// the results channel, so imgs/thumbs/pending stay UI-goroutine-owned.
+func (u *UI) scheduleDecode(path string, thumb bool) {
+	if u.results == nil {
+		u.results = make(chan decodeResult, 128)
 	}
+	if u.pending == nil {
+		u.pending = make(map[string]bool)
+	}
+	k := decodeKey(path, thumb)
+	if u.pending[k] {
+		return
+	}
+	u.pending[k] = true
 	max := u.cfg.ThumbnailSize
 	if max <= 0 {
 		max = 320
 	}
-	thumb := media.Thumbnail(img, max)
-	s := sceneImage{op: paint.NewImageOp(thumb), size: thumb.Bounds().Size()}
-	u.thumbs[path] = s
-	return s, true
+	go func() {
+		res := decodeResult{key: path, thumb: thumb}
+		if img, err := media.Decode(path); err == nil {
+			if thumb {
+				img = media.Thumbnail(img, max)
+			}
+			res.img, res.ok = img, true
+		}
+		u.results <- res
+		if u.onDecoded != nil {
+			u.onDecoded() // schedule a frame so the result is drained promptly
+		}
+	}()
+}
+
+// drainDecodes moves any completed background decodes into the caches. It runs
+// on the UI goroutine at the start of each frame.
+func (u *UI) drainDecodes() {
+	if u.results == nil {
+		return
+	}
+	if u.imgs == nil {
+		u.imgs = make(map[string]sceneImage)
+	}
+	if u.thumbs == nil {
+		u.thumbs = make(map[string]sceneImage)
+	}
+	for {
+		select {
+		case r := <-u.results:
+			delete(u.pending, decodeKey(r.key, r.thumb))
+			var s sceneImage
+			if r.ok {
+				s = sceneImage{op: paint.NewImageOp(r.img), size: r.img.Bounds().Size()}
+			}
+			if r.thumb {
+				u.thumbs[r.key] = s
+			} else {
+				u.imgs[r.key] = s
+			}
+		default:
+			return
+		}
+	}
 }
 
 // parseColor turns "#rrggbb" (or "rrggbb") into a colour, falling back to def.
