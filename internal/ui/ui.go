@@ -172,8 +172,13 @@ type UI struct {
 	cfg  config.Config
 	sess *session.Session
 
-	imgs   map[string]sceneImage // full images keyed by absolute path
-	thumbs map[string]sceneImage // thumbnails keyed by absolute path
+	imgs    map[string]sceneImage // full images keyed by absolute path
+	thumbs  map[string]sceneImage // thumbnails keyed by absolute path
+	results chan decodeResult     // completed background decodes
+	pending map[string]bool       // decode keys currently in flight
+	// onDecoded schedules a redraw after a background decode finishes; set by
+	// the app via SetInvalidate.
+	onDecoded func()
 
 	recentCache map[string]recentInfo // summary of recent workspaces, keyed by path
 
@@ -217,6 +222,8 @@ func New(theme *material.Theme) *UI {
 		boolInit:    make(map[string]bool),
 		imgs:        make(map[string]sceneImage),
 		thumbs:      make(map[string]sceneImage),
+		results:     make(chan decodeResult, 128),
+		pending:     make(map[string]bool),
 		recentCache: make(map[string]recentInfo),
 		ptrTags:     make(map[string]*int),
 	}
@@ -257,6 +264,10 @@ func (u *UI) currentRecord() *domain.ImageRecord {
 
 // SetWindowAction installs the callback used by the custom title-bar buttons.
 func (u *UI) SetWindowAction(fn func(system.Action)) { u.winAction = fn }
+
+// SetInvalidate installs a callback that schedules a new frame. Background
+// image decodes call it so freshly decoded images replace their placeholders.
+func (u *UI) SetInvalidate(fn func()) { u.onDecoded = fn }
 
 // SetWindowState records whether the platform draws native decorations and
 // whether the window is currently maximized.
@@ -349,6 +360,7 @@ func (u *UI) setSel(key string, v int) {
 
 // Layout renders one frame.
 func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
+	u.drainDecodes()
 	u.applyTheme()
 	paint.Fill(gtx.Ops, u.pal.BG)
 	base := u.baseScreen()
