@@ -63,7 +63,7 @@ func (u *UI) openWorkspacePath(root string) {
 	}
 	s, err := session.Open(root)
 	if err != nil {
-		log.Printf("easybz: open workspace %s: %v", root, err)
+		u.report("打开工作区", err)
 		return
 	}
 	u.openSession(s, inferMode(s))
