@@ -6,7 +6,6 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
-	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -273,7 +272,7 @@ func (u *UI) finishMask(rec *domain.ImageRecord) {
 	rel := store.MasksDir + "/" + name
 	abs := filepath.Join(u.sess.WS.Root, filepath.FromSlash(rel))
 	if err := saveMaskPNG(abs, m.buf); err != nil {
-		log.Printf("easybz: save mask: %v", err)
+		u.report("保存遮罩", err)
 		return
 	}
 
@@ -292,7 +291,7 @@ func (u *UI) finishMask(rec *domain.ImageRecord) {
 			break
 		}
 		if err := u.sess.SaveCurrent(); err != nil {
-			log.Printf("easybz: save current: %v", err)
+			u.report("保存遮罩", err)
 		}
 		return
 	}
