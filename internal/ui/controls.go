@@ -174,9 +174,9 @@ const (
 	noticeGreen
 )
 
-// notice renders an informational strip.
-func (u *UI) notice(kind noticeKind, iconName, msg string) layout.Widget {
-	var bg, border, fg color.NRGBA
+// noticeColors returns the background, border and foreground colours for a
+// notice strip of the given kind.
+func (u *UI) noticeColors(kind noticeKind) (bg, border, fg color.NRGBA) {
 	switch kind {
 	case noticeAmber:
 		bg, border, fg = u.pal.AmberSoft, c(0xfde68a), c(0x92400e)
@@ -194,6 +194,12 @@ func (u *UI) notice(kind noticeKind, iconName, msg string) layout.Widget {
 			fg = u.pal.BlueText
 		}
 	}
+	return bg, border, fg
+}
+
+// notice renders an informational strip.
+func (u *UI) notice(kind noticeKind, iconName, msg string) layout.Widget {
+	bg, border, fg := u.noticeColors(kind)
 	return func(gtx layout.Context) layout.Dimensions {
 		return u.box(boxStyle{minH: 34, padX: 11, padY: 9, radius: 8, bg: bg,
 			border: border, fillX: true}, func(gtx layout.Context) layout.Dimensions {
