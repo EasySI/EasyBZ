@@ -66,7 +66,9 @@ func (u *UI) undo() {
 	u.undoStk = u.undoStk[:last]
 	u.selAnn = ""
 	if u.sess != nil {
-		_ = u.sess.SaveCurrent()
+		if err := u.sess.SaveCurrent(); err != nil {
+			u.report("保存标注", err)
+		}
 	}
 }
 
@@ -82,7 +84,9 @@ func (u *UI) redo() {
 	u.redoStk = u.redoStk[:last]
 	u.selAnn = ""
 	if u.sess != nil {
-		_ = u.sess.SaveCurrent()
+		if err := u.sess.SaveCurrent(); err != nil {
+			u.report("保存标注", err)
+		}
 	}
 }
 
@@ -176,7 +180,9 @@ func (u *UI) setStatus(st domain.ImageStatus) {
 	if u.sess == nil {
 		return
 	}
-	_ = u.sess.SetStatus(st)
+	if err := u.sess.SetStatus(st); err != nil {
+		u.report("更新状态", err)
+	}
 }
 
 // statusAndNext marks the current image and advances to the next one.
@@ -184,7 +190,9 @@ func (u *UI) statusAndNext(st domain.ImageStatus) {
 	if u.sess == nil {
 		return
 	}
-	_ = u.sess.SetStatus(st)
+	if err := u.sess.SetStatus(st); err != nil {
+		u.report("更新状态", err)
+	}
 	u.nextImage()
 }
 
@@ -192,8 +200,15 @@ func (u *UI) saveNow() {
 	if u.sess == nil {
 		return
 	}
-	_ = u.sess.SaveCurrent()
-	_ = u.sess.SaveProject()
+	if err := u.sess.SaveCurrent(); err != nil {
+		u.report("保存标注", err)
+		return
+	}
+	if err := u.sess.SaveProject(); err != nil {
+		u.report("保存项目", err)
+		return
+	}
+	u.notify(noticeGreen, "check", "保存成功")
 }
 
 // deleteAnnotation removes the annotation with the given id, recording it for undo.
@@ -204,7 +219,9 @@ func (u *UI) deleteAnnotation(id string) {
 	if rec := u.sess.Current(); rec != nil {
 		u.pushUndo(rec.Annotations)
 	}
-	_ = u.sess.DeleteAnnotation(id)
+	if err := u.sess.DeleteAnnotation(id); err != nil {
+		u.report("删除标注", err)
+	}
 	if u.selAnn == id {
 		u.selAnn = ""
 	}

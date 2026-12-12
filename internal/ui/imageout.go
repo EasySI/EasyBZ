@@ -7,7 +7,6 @@ import (
 	"image/draw"
 	"image/png"
 	"io"
-	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -54,7 +53,7 @@ func (u *UI) applyCrop() {
 	}
 	img, err := media.Decode(u.recImagePath(rec))
 	if err != nil {
-		log.Printf("easybz: crop decode: %v", err)
+		u.report("读取图片", err)
 		return
 	}
 	b := img.Bounds()
@@ -155,7 +154,7 @@ func (u *UI) bakeCurrent() {
 	}
 	img, err := media.Decode(u.recImagePath(rec))
 	if err != nil {
-		log.Printf("easybz: bake decode: %v", err)
+		u.report("读取图片", err)
 		return
 	}
 	b := img.Bounds()
@@ -177,25 +176,25 @@ func (u *UI) saveDerivedImage(img *image.RGBA, anns []domain.Annotation) string 
 	}
 	dir := u.sess.WS.Dir(store.ImagesDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		log.Printf("easybz: save image dir: %v", err)
+		u.report("创建输出目录", err)
 		return ""
 	}
 	dst := uniqueImagePath(filepath.Join(dir, timestampImageName(time.Now())+".png"))
 
 	f, err := os.Create(dst)
 	if err != nil {
-		log.Printf("easybz: create %s: %v", dst, err)
+		u.report("保存图片", err)
 		return ""
 	}
 	encErr := png.Encode(f, img)
 	closeErr := f.Close()
 	if encErr != nil {
-		log.Printf("easybz: encode %s: %v", dst, encErr)
+		u.report("编码图片", encErr)
 		_ = os.Remove(dst)
 		return ""
 	}
 	if closeErr != nil {
-		log.Printf("easybz: close %s: %v", dst, closeErr)
+		u.report("保存图片", closeErr)
 		return ""
 	}
 
@@ -209,7 +208,7 @@ func (u *UI) saveDerivedImage(img *image.RGBA, anns []domain.Annotation) string 
 	rec.Annotations = anns
 	rec.Derived = true
 	if err := u.sess.WS.SaveRecord(rec); err != nil {
-		log.Printf("easybz: save record: %v", err)
+		u.report("保存记录", err)
 		return ""
 	}
 	return dst

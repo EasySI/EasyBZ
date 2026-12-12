@@ -190,6 +190,13 @@ type UI struct {
 	b64     base64State     // image data URI shown in the Base64 dialog
 	saved   savedImageInfo  // output path shown after saving a crop
 
+	// Transient top-of-window message surfaced after an operation. Failures
+	// that previously only went to the log show here so the user notices them.
+	toastMsg   string
+	toastKind  noticeKind
+	toastIcon  string
+	toastUntil time.Time
+
 	selAnn   string // selected annotation id, "" for none
 	labelIdx int    // selected project label index
 	canvas   canvasState
@@ -362,6 +369,18 @@ func (u *UI) setSel(key string, v int) {
 func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 	u.drainDecodes()
 	u.applyTheme()
+	if !u.toastVisible() {
+		return u.layoutFrame(gtx)
+	}
+	// Stack the transient toast above whatever screen or modal is showing.
+	return layout.Stack{}.Layout(gtx,
+		layout.Stacked(u.layoutFrame),
+		layout.Stacked(u.toastOverlay()),
+	)
+}
+
+// layoutFrame renders the current screen (and any open modal/menu).
+func (u *UI) layoutFrame(gtx layout.Context) layout.Dimensions {
 	paint.Fill(gtx.Ops, u.pal.BG)
 	base := u.baseScreen()
 	if u.modal != ModalNone {

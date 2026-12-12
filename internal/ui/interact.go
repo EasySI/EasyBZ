@@ -3,7 +3,6 @@ package ui
 import (
 	"image"
 	"image/color"
-	"log"
 	"math"
 	"strings"
 	"time"
@@ -798,7 +797,7 @@ func (u *UI) commit(ann domain.Annotation) {
 		u.pushUndo(rec.Annotations)
 	}
 	if err := u.sess.AddAnnotation(ann); err != nil {
-		log.Printf("easybz: add annotation: %v", err)
+		u.report("添加标注", err)
 		return
 	}
 	if rec := u.sess.Current(); rec != nil && len(rec.Annotations) > 0 {
@@ -811,6 +810,6 @@ func (u *UI) persistCurrent() {
 		return
 	}
 	if err := u.sess.SaveCurrent(); err != nil {
-		log.Printf("easybz: save current: %v", err)
+		u.report("保存标注", err)
 	}
 }
