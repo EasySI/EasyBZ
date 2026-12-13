@@ -105,6 +105,37 @@ func newCategoryTable(project *domain.Project, images []domain.ImageRecord) *cat
 	return t
 }
 
+// pathWithin reports whether p stays inside root after cleaning.
+func pathWithin(root, p string) bool {
+	rel, err := filepath.Rel(root, p)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// datasetImagePath resolves an image reference found in an annotation file.
+// Absolute paths are accepted only when they stay under root; relative paths
+// are resolved against base. Values that escape root (via "..", an absolute
+// path outside it, or Windows-style separators) are rejected with ok=false.
+func datasetImagePath(root, base, name string) (string, bool) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", false
+	}
+	name = strings.ReplaceAll(name, "\\", "/")
+	var p string
+	if filepath.IsAbs(name) {
+		p = filepath.Clean(name)
+	} else {
+		p = filepath.Join(base, filepath.FromSlash(name))
+	}
+	if !pathWithin(root, p) {
+		return "", false
+	}
+	return p, true
+}
+
 func copyFile(src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {
@@ -229,9 +260,9 @@ func importLabelMe(dir string) ([]domain.ImageRecord, error) {
 		if json.Unmarshal(data, &lf) != nil {
 			return nil
 		}
-		imgPath := lf.ImagePath
-		if !filepath.IsAbs(imgPath) {
-			imgPath = filepath.Join(filepath.Dir(path), imgPath)
+		imgPath, ok := datasetImagePath(dir, filepath.Dir(path), lf.ImagePath)
+		if !ok {
+			return nil
 		}
 		if _, err := os.Stat(imgPath); err != nil {
 			return nil
@@ -380,10 +411,37 @@ func exportCOCO(dir string, project *domain.Project, images []domain.ImageRecord
 	return os.WriteFile(filepath.Join(dir, "annotations.json"), data, 0o644)
 }
 
+// segmentationPoints extracts a polygon from a COCO segmentation value. COCO
+// allows a single flat ring [x1,y1,...] or a list of rings [[...],...]. RLE
+// (an object) is not a polygon and yields nil so the caller falls back to bbox.
+func segmentationPoints(seg any) []domain.Point {
+	flat, ok := seg.([]any)
+	if !ok || len(flat) == 0 {
+		return nil
+	}
+	// Unwrap one ring level when segmentation is a list of rings.
+	if _, nested := flat[0].([]any); nested {
+		flat, _ = flat[0].([]any)
+	}
+	pts := make([]domain.Point, 0, len(flat)/2)
+	for i := 0; i+1 < len(flat); i += 2 {
+		x, okx := flat[i].(float64)
+		y, oky := flat[i+1].(float64)
+		if !okx || !oky {
+			return nil
+		}
+		pts = append(pts, domain.Point{X: x, Y: y})
+	}
+	if len(pts) < 3 {
+		return nil
+	}
+	return pts
+}
+
 func importCOCO(dir string) ([]domain.ImageRecord, error) {
 	var doc cocoDoc
 	found := false
-	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+	walkErr := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || found || !strings.HasSuffix(strings.ToLower(path), ".json") {
 			return nil
 		}
@@ -399,6 +457,9 @@ func importCOCO(dir string) ([]domain.ImageRecord, error) {
 		return nil
 	})
 	if !found {
+		if walkErr != nil {
+			return nil, walkErr
+		}
 		return nil, errors.New("未找到 COCO annotations.json")
 	}
 	catName := map[int]string{}
@@ -407,12 +468,23 @@ func importCOCO(dir string) ([]domain.ImageRecord, error) {
 	}
 	byImage := map[int]*domain.ImageRecord{}
 	order := []int{}
+	seen := map[int]bool{}
 	for _, im := range doc.Images {
-		imgPath := im.FileName
-		if !filepath.IsAbs(imgPath) {
-			imgPath = filepath.Join(dir, im.FileName)
+		if seen[im.ID] {
+			continue // duplicate image id: keep the first entry
 		}
-		rec := domain.NewImageRecord(imgPath, im.Width, im.Height)
+		seen[im.ID] = true
+		imgPath, ok := datasetImagePath(dir, dir, im.FileName)
+		if !ok {
+			continue // image reference escapes the dataset directory
+		}
+		w, h := im.Width, im.Height
+		if w <= 0 || h <= 0 {
+			if cw, ch, err := media.Config(imgPath); err == nil {
+				w, h = cw, ch
+			}
+		}
+		rec := domain.NewImageRecord(imgPath, w, h)
 		byImage[im.ID] = rec
 		order = append(order, im.ID)
 	}
@@ -421,19 +493,17 @@ func importCOCO(dir string) ([]domain.ImageRecord, error) {
 		if !ok {
 			continue
 		}
+		name := catName[ca.CategoryID]
+		if name == "" {
+			continue // unknown category: skip rather than import a blank label
+		}
 		typ := domain.ShapeRectangle
 		var pts []domain.Point
-		if seg, ok := ca.Segmentation.([]any); ok && len(seg) > 0 {
-			if ring, ok := seg[0].([]any); ok && len(ring) >= 6 {
-				typ = domain.ShapePolygon
-				for i := 0; i+1 < len(ring); i += 2 {
-					x, _ := ring[i].(float64)
-					y, _ := ring[i+1].(float64)
-					pts = append(pts, domain.Point{X: x, Y: y})
-				}
-			}
+		if poly := segmentationPoints(ca.Segmentation); len(poly) > 0 {
+			typ = domain.ShapePolygon
+			pts = poly
 		}
-		if len(pts) == 0 && len(ca.BBox) == 4 {
+		if len(pts) == 0 && len(ca.BBox) == 4 && ca.BBox[2] > 0 && ca.BBox[3] > 0 {
 			pts = []domain.Point{
 				{X: ca.BBox[0], Y: ca.BBox[1]},
 				{X: ca.BBox[0] + ca.BBox[2], Y: ca.BBox[1] + ca.BBox[3]},
@@ -442,7 +512,7 @@ func importCOCO(dir string) ([]domain.ImageRecord, error) {
 		if len(pts) == 0 {
 			continue
 		}
-		a := domain.NewAnnotation("", typ, catName[ca.CategoryID], pts)
+		a := domain.NewAnnotation("", typ, name, pts)
 		a.Closed = typ == domain.ShapePolygon
 		rec.Annotations = append(rec.Annotations, a)
 	}
@@ -704,9 +774,9 @@ func importVOC(dir string) ([]domain.ImageRecord, error) {
 		if xml.Unmarshal(data, &doc) != nil {
 			return nil
 		}
-		imgPath := doc.Filename
-		if !filepath.IsAbs(imgPath) {
-			imgPath = filepath.Join(filepath.Dir(path), doc.Filename)
+		imgPath, ok := datasetImagePath(dir, filepath.Dir(path), doc.Filename)
+		if !ok {
+			return nil
 		}
 		if _, err := os.Stat(imgPath); err != nil {
 			return nil
