@@ -38,5 +38,10 @@ func WriteJSONAtomic(path string, v any) error {
 	if err := os.Rename(tmpName, path); err != nil {
 		return fmt.Errorf("replace %s: %w", path, err)
 	}
+	// Flush the directory entry too: without this the rename may not survive a
+	// crash even though the file contents were synced.
+	if err := syncDir(dir); err != nil {
+		return fmt.Errorf("sync dir %s: %w", dir, err)
+	}
 	return nil
 }
