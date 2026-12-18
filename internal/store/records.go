@@ -2,6 +2,7 @@ package store
 
 import (
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -13,8 +14,15 @@ import (
 	"github.com/EasySI/EasyBZ/internal/domain"
 )
 
-// ImageID derives a stable annotation file name from an image path.
+// ImageID derives a stable annotation file name from an image path using
+// SHA-256. legacyImageID returns the older SHA-1 based name so existing
+// workspaces can still be read and migrated.
 func ImageID(imagePath string) string {
+	sum := sha256.Sum256([]byte(imagePath))
+	return hex.EncodeToString(sum[:])
+}
+
+func legacyImageID(imagePath string) string {
 	sum := sha1.Sum([]byte(imagePath))
 	return hex.EncodeToString(sum[:])[:16]
 }
@@ -34,10 +42,15 @@ func (w *Workspace) ResolveImage(rec *domain.ImageRecord) string {
 	return filepath.Join(w.Root, filepath.FromSlash(rec.Path))
 }
 
-// LoadRecord reads annotations/<ImageID(path)>.json. It returns os.ErrNotExist
-// when the image has never been annotated.
+// LoadRecord reads annotations/<ImageID(path)>.json, falling back to the
+// legacy SHA-1 name for workspaces created before the id scheme changed. It
+// returns os.ErrNotExist when the image has never been annotated.
 func (w *Workspace) LoadRecord(imagePath string) (*domain.ImageRecord, error) {
-	return w.LoadRecordByID(ImageID(imagePath))
+	rec, err := w.LoadRecordByID(ImageID(imagePath))
+	if err == nil || !errors.Is(err, os.ErrNotExist) {
+		return rec, err
+	}
+	return w.LoadRecordByID(legacyImageID(imagePath))
 }
 
 // LoadRecordByID reads the annotation document with the given id. It lets a
@@ -61,12 +74,67 @@ func (w *Workspace) LoadRecordByID(id string) (*domain.ImageRecord, error) {
 }
 
 // SaveRecord writes the record to its annotation JSON file atomically. The
-// record is sanitised first so invalid annotations are never persisted.
+// record is sanitised first so invalid annotations are never persisted, and a
+// stale legacy file for the same image is removed once the new one is written.
 func (w *Workspace) SaveRecord(rec *domain.ImageRecord) error {
 	if err := sanitizeRecord(rec); err != nil {
 		return err
 	}
-	return WriteJSONAtomic(w.AnnotationPath(ImageID(rec.Path)), rec)
+	if err := WriteJSONAtomic(w.AnnotationPath(ImageID(rec.Path)), rec); err != nil {
+		return err
+	}
+	if old := legacyImageID(rec.Path); old != ImageID(rec.Path) {
+		_ = os.Remove(w.AnnotationPath(old))
+	}
+	return nil
+}
+
+// MigrateAnnotationIDs renames annotation files named with the legacy SHA-1 id
+// to the current SHA-256 id. It is idempotent, ignores undecodable files, and
+// drops a stale legacy copy when the destination already exists.
+func (w *Workspace) MigrateAnnotationIDs() error {
+	entries, err := os.ReadDir(w.Dir(AnnotationsDir))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	changed := false
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		oldID := strings.TrimSuffix(e.Name(), ".json")
+		data, err := os.ReadFile(w.AnnotationPath(oldID))
+		if err != nil {
+			continue
+		}
+		var rec domain.ImageRecord
+		if json.Unmarshal(data, &rec) != nil || rec.Path == "" {
+			continue
+		}
+		newID := ImageID(rec.Path)
+		if newID == oldID {
+			continue
+		}
+		dst := w.AnnotationPath(newID)
+		if _, err := os.Stat(dst); err == nil {
+			// Already migrated; discard the stale legacy file.
+			if os.Remove(w.AnnotationPath(oldID)) == nil {
+				changed = true
+			}
+			continue
+		}
+		if err := os.Rename(w.AnnotationPath(oldID), dst); err != nil {
+			continue
+		}
+		changed = true
+	}
+	if changed {
+		_ = syncDir(w.Dir(AnnotationsDir))
+	}
+	return nil
 }
 
 // ErrInvalidRecord reports a record whose header data cannot be used.
@@ -156,13 +224,19 @@ func sanitizeRecord(rec *domain.ImageRecord) error {
 	return nil
 }
 
-// DeleteRecord removes the annotation file for imagePath, if present.
+// DeleteRecord removes the annotation file for imagePath, if present, along
+// with any legacy-named copy.
 func (w *Workspace) DeleteRecord(imagePath string) error {
-	err := os.Remove(w.AnnotationPath(ImageID(imagePath)))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+	var firstErr error
+	for _, id := range []string{ImageID(imagePath), legacyImageID(imagePath)} {
+		if err := os.Remove(w.AnnotationPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) && firstErr == nil {
+			firstErr = err
+		}
+		if firstErr != nil {
+			break
+		}
 	}
-	return err
+	return firstErr
 }
 
 // ListRecordIDs returns the annotation ids present on disk.
