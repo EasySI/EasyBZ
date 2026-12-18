@@ -36,6 +36,11 @@ func Open(root string) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Rename any annotations still keyed by the legacy SHA-1 id before the
+	// record list is rebuilt.
+	if err := ws.MigrateAnnotationIDs(); err != nil {
+		return nil, err
+	}
 	s := &Session{WS: ws, Project: proj}
 	if err := s.reload(); err != nil {
 		return nil, err
