@@ -12,13 +12,13 @@ Easy标注（EasyBZ）是一款**为个人打造、开箱即用的跨平台图�
 
 ## 下载可执行文件
 
-仓库内附带预编译版本，点击直接下载：
+从 [GitHub Releases](https://github.com/EasySI/EasyBZ/releases/latest) 下载预编译版本：
 
 | 平台 | 文件 |
 | --- | --- |
-| Linux (x86-64) | [easybz-linux-amd64](https://github.com/EasySI/EasyBZ/raw/master/bin/easybz-linux-amd64) |
-| Windows (x64) | [easybz-windows-amd64.exe](https://github.com/EasySI/EasyBZ/raw/master/bin/easybz-windows-amd64.exe) |
-| Windows (ARM64) | [easybz-windows-arm64.exe](https://github.com/EasySI/EasyBZ/raw/master/bin/easybz-windows-arm64.exe) |
+| Linux (x86-64) | [easybz-linux-amd64](https://github.com/EasySI/EasyBZ/releases/latest/download/easybz-linux-amd64) |
+| Windows (x64) | [easybz-windows-amd64.exe](https://github.com/EasySI/EasyBZ/releases/latest/download/easybz-windows-amd64.exe) |
+| Windows (ARM64) | [easybz-windows-arm64.exe](https://github.com/EasySI/EasyBZ/releases/latest/download/easybz-windows-arm64.exe) |
 
 > macOS 版本需在 macOS 上自行构建；Linux 版本为动态链接，运行时需要 X11 / Wayland 与 OpenGL 图形栈。
 
