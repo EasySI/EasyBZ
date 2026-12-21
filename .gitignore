@@ -38,8 +38,3 @@ go.work.sum
 /dist/
 .claude
 .vscode
-
-# Published executables (committed for direct download)
-!/bin/easybz-linux-amd64
-!/bin/easybz-windows-amd64.exe
-!/bin/easybz-windows-arm64.exe
