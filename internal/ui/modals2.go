@@ -352,7 +352,7 @@ func (u *UI) modalAbout(gtx layout.Context) layout.Dimensions {
 					gapH(12),
 					rigid(u.text(21, font.Bold, u.pal.Text, "Easy标注")),
 					gapH(3),
-					rigid(u.text(11, font.Normal, u.pal.Text3, "EASYBZ · 个人版")),
+					rigid(u.text(11, font.Normal, u.pal.Text3, "EASYBZ")),
 					gapH(10),
 					rigid(u.pill(version.Version, pillIndigo, false)),
 					gapH(16),

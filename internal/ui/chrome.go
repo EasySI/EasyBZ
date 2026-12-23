@@ -39,15 +39,14 @@ func (u *UI) bar(height unit.Dp, content layout.Widget) layout.Widget {
 	}
 }
 
-// titleBar renders the window title bar. project may be empty for the
-// personal-edition marker used on the welcome screen.
+// titleBar renders the window title bar. project may be empty on the welcome
+// screen, which hides the project pill.
 func (u *UI) titleBar(project, save string) layout.Widget {
 	return u.bar(40, func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Left: unit.Dp(12), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			pill := func(gtx layout.Context) layout.Dimensions {
 				if project == "" {
-					return u.box(boxStyle{minH: 21, padX: 9, radius: 6},
-						u.text(11.5, font.Normal, u.pal.Text3, "个人版"))(gtx)
+					return layout.Dimensions{}
 				}
 				return u.box(boxStyle{minH: 21, padX: 9, radius: 6, bg: u.pal.Panel3},
 					func(gtx layout.Context) layout.Dimensions {
