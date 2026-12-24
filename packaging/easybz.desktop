@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Easy标注
+Name[en]=EasyBZ
+GenericName=Image Annotation
+Comment=Offline image annotation tool
+Comment[zh_CN]=离线图像标注工具
+Exec=easybz %F
+Icon=easybz
+Terminal=false
+Categories=Graphics;2DGraphics;
+StartupWMClass=easybz
