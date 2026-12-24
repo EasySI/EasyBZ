@@ -140,6 +140,8 @@ type UI struct {
 	theme  *material.Theme
 	icons  *iconSet
 	scenes sceneSet
+	mark   sceneImage // application icon used for in-app brand marks
+	markOK bool
 
 	pal     Palette
 	dark    bool
@@ -214,10 +216,13 @@ type UI struct {
 
 // New builds the UI and installs the bundled font into the material theme.
 func New(theme *material.Theme) *UI {
+	mark, markOK := loadAppMark()
 	u := &UI{
 		theme:       theme,
 		icons:       loadIconSet(),
 		scenes:      loadScenes(),
+		mark:        mark,
+		markOK:      markOK,
 		screen:      ScreenWelcome,
 		zoomPct:     100,
 		clicks:      make(map[string]*widget.Clickable),
