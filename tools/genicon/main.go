@@ -1,6 +1,6 @@
 // Command genicon renders the EasyBZ application icon: a gradient rounded
-// square with the white word "Easy". It is a build-time helper, not part of
-// the application.
+// square with a white italic "e". It is a build-time helper, not part of the
+// application.
 //
 // Usage (from the repository root):
 //
@@ -105,36 +105,170 @@ func render(f *sfnt.Font) *image.RGBA {
 		}
 	}
 
-	// Fit "Easy" to ~58% of the tile width.
-	faceSize := n * 0.255
+	// Fit a single lowercase "e" to ~52% of the tile width.
+	const glyph = "e"
+	faceSize := n * 0.7
 	face, err := opentype.NewFace(f, &opentype.FaceOptions{Size: faceSize, DPI: 72, Hinting: font.HintingNone})
 	if err != nil {
 		fatal(err)
 	}
 	defer face.Close()
-	d := font.Drawer{
-		Dst:  img,
-		Src:  image.NewUniform(color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}),
-		Face: face,
-	}
-	w := d.MeasureString("Easy")
-	target := fixed.I(int(0.58 * n))
-	if w > 0 {
-		faceSize *= float64(target) / float64(w)
+	measure := font.Drawer{Face: face}
+	b, _ := measure.BoundString(glyph)
+	if gw := float64(b.Max.X-b.Min.X) / 64; gw > 0 {
+		faceSize *= (0.52 * n) / gw
 	}
 	face2, err := opentype.NewFace(f, &opentype.FaceOptions{Size: faceSize, DPI: 72, Hinting: font.HintingNone})
 	if err != nil {
 		fatal(err)
 	}
 	defer face2.Close()
-	d.Face = face2
-	w = d.MeasureString("Easy")
-	m := face2.Metrics()
-	x := (masterSize - w.Round()) / 2
-	y := masterSize/2 + (m.Ascent-m.Descent).Round()/2
-	d.Dot = fixed.P(x, y)
-	d.DrawString("Easy")
+
+	// Render the glyph into an alpha mask so it can be sheared and shaded.
+	mask := image.NewAlpha(image.Rect(0, 0, masterSize, masterSize))
+	md := font.Drawer{Dst: mask, Src: image.NewUniform(color.Alpha{A: 0xff}), Face: face2}
+	b, _ = md.BoundString(glyph)
+	gw := float64(b.Max.X-b.Min.X) / 64
+	gh := float64(b.Max.Y-b.Min.Y) / 64
+	dotX := (n-gw)/2 - float64(b.Min.X)/64
+	dotY := (n-gh)/2 - float64(b.Min.Y)/64
+	md.Dot = fixed.P(int(math.Round(dotX)), int(math.Round(dotY)))
+	md.DrawString(glyph)
+
+	// Shear the glyph rightward for an italic look.
+	const shear = 0.24
+	cy := n / 2
+	sheared := image.NewAlpha(mask.Bounds())
+	for y := 0; y < masterSize; y++ {
+		for x := 0; x < masterSize; x++ {
+			sx := float64(x) + shear*(float64(y)-cy)
+			if a := sampleAlpha(mask, sx, float64(y)); a > 0 {
+				sheared.Pix[sheared.PixOffset(x, y)] = uint8(math.Round(a * 255))
+			}
+		}
+	}
+
+	// Layer a soft shadow, an extruded edge and a shaded glyph face to give
+	// the icon depth.
+	soft := boxBlur(sheared, 8)
+	stamp(img, soft, 16, 20, 0.45, func(float64) color.NRGBA {
+		return color.NRGBA{A: 0xff}
+	})
+	edge := color.NRGBA{R: 0x1e, G: 0x1b, B: 0x4b, A: 0xff}
+	for i := 10; i >= 1; i-- {
+		off := float64(i)
+		stamp(img, sheared, off*0.8, off*1.1, 0.08, func(float64) color.NRGBA { return edge })
+	}
+	topY := dotY + float64(b.Min.Y)/64
+	botY := topY + gh
+	stamp(img, sheared, 0, 0, 1, func(y float64) color.NRGBA {
+		t := (y - topY) / (botY - topY)
+		return lerp(color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff},
+			color.NRGBA{R: 0xcf, G: 0xe0, B: 0xff, A: 0xff}, t)
+	})
 	return img
+}
+
+// stamp composites mask m onto dst, shifted by (dx, dy). colorAt maps a
+// destination row to the colour painted; opacity scales the coverage.
+func stamp(dst *image.RGBA, m *image.Alpha, dx, dy, opacity float64, colorAt func(y float64) color.NRGBA) {
+	for y := 0; y < dst.Bounds().Dy(); y++ {
+		for x := 0; x < dst.Bounds().Dx(); x++ {
+			a := sampleAlpha(m, float64(x)-dx, float64(y)-dy)
+			if a <= 0 {
+				continue
+			}
+			over(dst, x, y, colorAt(float64(y)), a*opacity)
+		}
+	}
+}
+
+// boxBlur returns a separable box-blurred copy of src.
+func boxBlur(src *image.Alpha, radius int) *image.Alpha {
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	tmp := image.NewAlpha(b)
+	dst := image.NewAlpha(b)
+	div := 2*radius + 1
+	clampX := func(x int) int {
+		if x < 0 {
+			return 0
+		}
+		if x >= w {
+			return w - 1
+		}
+		return x
+	}
+	clampY := func(y int) int {
+		if y < 0 {
+			return 0
+		}
+		if y >= h {
+			return h - 1
+		}
+		return y
+	}
+	for y := 0; y < h; y++ {
+		sum := 0
+		for x := -radius; x <= radius; x++ {
+			sum += int(src.Pix[src.PixOffset(clampX(x), y)])
+		}
+		for x := 0; x < w; x++ {
+			tmp.Pix[tmp.PixOffset(x, y)] = uint8(sum / div)
+			sum -= int(src.Pix[src.PixOffset(clampX(x-radius), y)])
+			sum += int(src.Pix[src.PixOffset(clampX(x+radius+1), y)])
+		}
+	}
+	for x := 0; x < w; x++ {
+		sum := 0
+		for y := -radius; y <= radius; y++ {
+			sum += int(tmp.Pix[tmp.PixOffset(x, clampY(y))])
+		}
+		for y := 0; y < h; y++ {
+			dst.Pix[dst.PixOffset(x, y)] = uint8(sum / div)
+			sum -= int(tmp.Pix[tmp.PixOffset(x, clampY(y-radius))])
+			sum += int(tmp.Pix[tmp.PixOffset(x, clampY(y+radius+1))])
+		}
+	}
+	return dst
+}
+
+// sampleAlpha bilinearly samples the glyph mask at (x, y), returning coverage
+// in [0,1]. Out-of-bounds samples are fully transparent.
+func sampleAlpha(m *image.Alpha, x, y float64) float64 {
+	x -= 0.5
+	y -= 0.5
+	x0 := int(math.Floor(x))
+	y0 := int(math.Floor(y))
+	fx := x - float64(x0)
+	fy := y - float64(y0)
+	at := func(px, py int) float64 {
+		if px < 0 || py < 0 || px >= m.Bounds().Dx() || py >= m.Bounds().Dy() {
+			return 0
+		}
+		return float64(m.Pix[m.PixOffset(px, py)]) / 255
+	}
+	top := at(x0, y0)*(1-fx) + at(x0+1, y0)*fx
+	bot := at(x0, y0+1)*(1-fx) + at(x0+1, y0+1)*fx
+	return top*(1-fy) + bot*fy
+}
+
+// over blends c with coverage a onto dst using source-over compositing. dst
+// holds premultiplied RGBA values, as image.RGBA requires.
+func over(dst *image.RGBA, x, y int, c color.NRGBA, a float64) {
+	if a > 1 {
+		a = 1
+	}
+	sa := a * float64(c.A) / 255
+	if sa <= 0 {
+		return
+	}
+	o := dst.PixOffset(x, y)
+	channels := [3]uint8{c.R, c.G, c.B}
+	for i := 0; i < 3; i++ {
+		dst.Pix[o+i] = uint8(float64(dst.Pix[o+i])*(1-sa) + float64(channels[i])*sa)
+	}
+	dst.Pix[o+3] = uint8(float64(dst.Pix[o+3])*(1-sa) + 255*sa)
 }
 
 func lerp(a, b color.NRGBA, t float64) color.NRGBA {
