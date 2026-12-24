@@ -28,6 +28,67 @@ func decodeKey(path string, thumb bool) string {
 	return "i:" + path
 }
 
+// LRU caps bound how many decoded images stay in memory. Full images are large
+// (often several MB each) so only a handful are retained; thumbnails are small
+// enough that a whole sidebar window plus scroll margin fits.
+const (
+	maxFullImages = 32
+	maxThumbs     = 512
+)
+
+// keyLRU records the last-use order of cache keys so the least-recently-used
+// entry can be evicted once a cache exceeds its cap. It is owned by the UI
+// goroutine, like the caches it accompanies.
+type keyLRU struct {
+	clock uint64
+	tick  map[string]uint64
+}
+
+func (l *keyLRU) touch(key string) {
+	if l.tick == nil {
+		l.tick = make(map[string]uint64)
+	}
+	l.clock++
+	l.tick[key] = l.clock
+}
+
+// trim evicts least-recently-used keys from cache until it holds at most limit
+// entries. Keys without a recorded tick (seeded directly outside the decode
+// path) are evicted first.
+func (l *keyLRU) trim(cache map[string]sceneImage, limit int) {
+	for len(cache) > limit {
+		oldest := ""
+		var oldestTick uint64
+		found := false
+		for k := range cache {
+			t, ok := l.tick[k]
+			if !ok {
+				oldest, found = k, true
+				break
+			}
+			if !found || t < oldestTick {
+				oldest, oldestTick, found = k, t, true
+			}
+		}
+		if !found {
+			return
+		}
+		delete(cache, oldest)
+		delete(l.tick, oldest)
+	}
+}
+
+// clearImageCache drops every decoded image and thumbnail together with their
+// LRU bookkeeping. Called when switching workspaces so memory held for the
+// previous project is released; decodes still in flight simply land in the
+// fresh caches and age out normally.
+func (u *UI) clearImageCache() {
+	u.imgs = make(map[string]sceneImage)
+	u.thumbs = make(map[string]sceneImage)
+	u.imgLRU = keyLRU{}
+	u.thumbLRU = keyLRU{}
+}
+
 // imageOp returns the cached full-resolution image at path. On a cache miss it
 // schedules a background decode and returns false so the caller can draw a
 // placeholder; a later frame swaps in the real image.
@@ -36,6 +97,7 @@ func (u *UI) imageOp(path string) (sceneImage, bool) {
 		return sceneImage{}, false
 	}
 	if s, ok := u.imgs[path]; ok {
+		u.imgLRU.touch(path)
 		return s, s.size.X > 0
 	}
 	u.scheduleDecode(path, false)
@@ -49,6 +111,7 @@ func (u *UI) thumbOp(path string) (sceneImage, bool) {
 		return sceneImage{}, false
 	}
 	if s, ok := u.thumbs[path]; ok {
+		u.thumbLRU.touch(path)
 		return s, s.size.X > 0
 	}
 	u.scheduleDecode(path, true)
@@ -111,8 +174,12 @@ func (u *UI) drainDecodes() {
 			}
 			if r.thumb {
 				u.thumbs[r.key] = s
+				u.thumbLRU.touch(r.key)
+				u.thumbLRU.trim(u.thumbs, maxThumbs)
 			} else {
 				u.imgs[r.key] = s
+				u.imgLRU.touch(r.key)
+				u.imgLRU.trim(u.imgs, maxFullImages)
 			}
 		default:
 			return
