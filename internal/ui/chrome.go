@@ -15,6 +15,18 @@ import (
 	"github.com/EasySI/EasyBZ/internal/domain"
 )
 
+// appMark draws the generated application icon at size. It falls back to the
+// drawn letter mark when the embedded icon cannot be loaded.
+func (u *UI) appMark(size int) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		if !u.markOK {
+			return u.logo(size, float32(size)*0.43, "e")(gtx)
+		}
+		sceneFill(gtx, u.mark, image.Rect(0, 0, size, size))
+		return layout.Dimensions{Size: image.Pt(size, size)}
+	}
+}
+
 // logo paints the rounded gradient app mark.
 func (u *UI) logo(size int, fontPx float32, letter string) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
@@ -67,7 +79,7 @@ func (u *UI) titleBar(project, save string) layout.Widget {
 			// The central strip is the drag handle for a frameless window.
 			center := func(gtx layout.Context) layout.Dimensions {
 				dims := layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-					rigid(u.logo(24, 11, "E")),
+					rigid(u.appMark(24)),
 					gapW(10),
 					rigid(u.text(13, font.SemiBold, u.pal.Text, "Easy标注")),
 					gapW(10),
