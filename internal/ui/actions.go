@@ -9,6 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"gioui.org/font"
+	"gioui.org/layout"
+	"gioui.org/op/paint"
+
 	"github.com/EasySI/EasyBZ/internal/config"
 	"github.com/EasySI/EasyBZ/internal/domain"
 	"github.com/EasySI/EasyBZ/internal/formats"
@@ -25,6 +29,94 @@ func (u *UI) report(action string, err error) {
 	}
 	log.Printf("easybz: %s: %v", action, err)
 	u.notify(noticeAmber, "alert", action+"失败")
+}
+
+// opOutcome is the result of a background operation. When err is non-nil the
+// operation failed; otherwise msg (with kind/icon) is shown as a toast.
+type opOutcome struct {
+	kind noticeKind
+	icon string
+	msg  string
+	err  error
+}
+
+// pendingOp is a background operation queued to start on the next frame.
+type pendingOp struct {
+	label string
+	work  func() opOutcome
+	done  func(opOutcome) // runs on the UI goroutine
+}
+
+// opResult carries a finished operation back to the UI goroutine.
+type opResult struct {
+	label string
+	out   opOutcome
+	done  func(opOutcome)
+}
+
+// beginOp queues work to run on a background goroutine while the UI shows a
+// blocking progress screen. The work starts on the next frame so the frame that
+// triggered it finishes without racing the worker; while busy is set the UI
+// renders only the progress screen and never reads session state, so the worker
+// may safely mutate the session. done runs on the UI goroutine afterwards.
+func (u *UI) beginOp(label string, work func() opOutcome, done func(opOutcome)) {
+	if u.busy != "" || u.queued != nil {
+		return
+	}
+	u.busy = label
+	u.queued = &pendingOp{label: label, work: work, done: done}
+	if u.onDecoded != nil {
+		u.onDecoded() // schedule the frame that starts the work
+	}
+}
+
+// drainOps starts any queued operation and applies finished ones, always on the
+// UI goroutine.
+func (u *UI) drainOps() {
+	if p := u.queued; p != nil {
+		u.queued = nil
+		if u.opDone == nil {
+			u.opDone = make(chan opResult, 4)
+		}
+		go func() {
+			out := p.work()
+			u.opDone <- opResult{label: p.label, out: out, done: p.done}
+			if u.onDecoded != nil {
+				u.onDecoded()
+			}
+		}()
+	}
+	if u.opDone == nil {
+		return
+	}
+	for {
+		select {
+		case r := <-u.opDone:
+			u.busy = ""
+			if r.done != nil {
+				r.done(r.out)
+			} else if r.out.err != nil {
+				u.report(r.label, r.out.err)
+			} else if r.out.msg != "" {
+				u.notify(r.out.kind, r.out.icon, r.out.msg)
+			}
+		default:
+			return
+		}
+	}
+}
+
+// busyOverlay renders the blocking progress screen shown during a background
+// import or export.
+func (u *UI) busyOverlay(gtx layout.Context) layout.Dimensions {
+	paint.Fill(gtx.Ops, u.pal.BG)
+	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+			rigid(u.text(14, font.Bold, u.pal.Text, u.busy+"…")),
+			gapH(6),
+			rigid(u.text(11.5, font.Normal, u.pal.Text3, "正在处理，请稍候")),
+		)
+	})
 }
 
 // defaultRoot picks a fresh workspace directory under the user's home folder.
@@ -177,30 +269,46 @@ func detectFormat(dir string) (formats.Format, bool) {
 }
 
 // importImages adds every supported image under dir to the current workspace,
-// creating a referencing workspace first when none is open.
+// creating a referencing workspace first when none is open. The scan and copy
+// run in the background so the window stays responsive.
 func (u *UI) importImages(dir string) {
 	if u.sess == nil {
 		name := filepath.Base(filepath.Clean(dir))
-		s, err := session.Create(defaultRoot(name), name, dir, false)
+		var created *session.Session
+		u.beginOp("导入图片", func() opOutcome {
+			s, err := session.Create(defaultRoot(name), name, dir, false)
+			if err != nil {
+				return opOutcome{err: err}
+			}
+			created = s
+			return opOutcome{kind: noticeGreen, icon: "check", msg: "导入成功"}
+		}, func(out opOutcome) {
+			if out.err != nil {
+				u.reportImport(out.err)
+				return
+			}
+			u.openSession(created, inferMode(created))
+			u.notify(out.kind, out.icon, out.msg)
+		})
+		return
+	}
+	u.beginOp("导入图片", func() opOutcome {
+		added, err := u.sess.ImportFolder(dir)
 		if err != nil {
-			u.reportImport(err)
+			return opOutcome{err: err}
+		}
+		if added == 0 {
+			return opOutcome{kind: noticeAmber, icon: "info", msg: "这些图片已在工作区中"}
+		}
+		return opOutcome{kind: noticeGreen, icon: "check", msg: fmt.Sprintf("已导入 %d 张图片", added)}
+	}, func(out opOutcome) {
+		if out.err != nil {
+			u.reportImport(out.err)
 			return
 		}
-		u.openSession(s, inferMode(s))
-		u.notify(noticeGreen, "check", "导入成功")
-		return
-	}
-	added, err := u.sess.ImportFolder(dir)
-	if err != nil {
-		u.reportImport(err)
-		return
-	}
-	u.afterImport()
-	if added == 0 {
-		u.notify(noticeAmber, "info", "这些图片已在工作区中")
-		return
-	}
-	u.notify(noticeGreen, "check", fmt.Sprintf("已导入 %d 张图片", added))
+		u.afterImport()
+		u.notify(out.kind, out.icon, out.msg)
+	})
 }
 
 // reportImport surfaces import failures, giving the common "nothing usable in
@@ -214,39 +322,50 @@ func (u *UI) reportImport(err error) {
 }
 
 // importDataset reads an external annotation dataset and merges it into the
-// current workspace (creating one first when needed).
+// current workspace (creating one first when needed). Parsing and merging run
+// in the background so a large dataset does not freeze the window.
 func (u *UI) importDataset(dir string, f formats.Format) {
-	records, err := formats.Import(context.Background(), f, dir, formats.ImportOptions{})
-	if err != nil {
-		u.report("导入数据集", err)
-		return
-	}
-	created := false
-	if u.sess == nil {
-		name := filepath.Base(filepath.Clean(dir))
-		// Create empty and let MergeRecords add the records so the parsed
-		// annotations are preserved (ImportFolder would strip them).
-		s, err := session.Create(defaultRoot(name), name, "", false)
+	var (
+		newSess *session.Session
+		created bool
+	)
+	u.beginOp("导入数据集", func() opOutcome {
+		records, err := formats.Import(context.Background(), f, dir, formats.ImportOptions{})
 		if err != nil {
-			u.report("新建工作区", err)
+			return opOutcome{err: err}
+		}
+		s := u.sess
+		if s == nil {
+			name := filepath.Base(filepath.Clean(dir))
+			// Create empty and let MergeRecords add the records so the parsed
+			// annotations are preserved (ImportFolder would strip them).
+			s, err = session.Create(defaultRoot(name), name, "", false)
+			if err != nil {
+				return opOutcome{err: err}
+			}
+			created = true
+		}
+		if _, err := s.MergeRecords(records); err != nil {
+			return opOutcome{err: err}
+		}
+		newSess = s
+		return opOutcome{kind: noticeGreen, icon: "check", msg: "导入成功"}
+	}, func(out opOutcome) {
+		if out.err != nil {
+			u.report("导入数据集", out.err)
 			return
 		}
-		u.openSession(s, inferMode(s))
-		created = true
-	}
-	if _, err := u.sess.MergeRecords(records); err != nil {
-		u.report("合并导入记录", err)
-		return
-	}
-	if created {
-		u.mode = inferMode(u.sess)
-		u.tool = 1
-		if u.mode == ModeSegmentation {
-			u.tool = 2
+		if created {
+			u.openSession(newSess, inferMode(newSess))
+			u.mode = inferMode(u.sess)
+			u.tool = 1
+			if u.mode == ModeSegmentation {
+				u.tool = 2
+			}
 		}
-	}
-	u.afterImport()
-	u.notify(noticeGreen, "check", "导入成功")
+		u.afterImport()
+		u.notify(out.kind, out.icon, out.msg)
+	})
 }
 
 // afterImport resets the active-index view and leaves the import dialog.
@@ -285,12 +404,22 @@ func (u *UI) doExport() {
 		CopyImages: u.bl("ex.copYimg").Value,
 		OnlyDone:   scope == 0,
 	}
-	if err := formats.Export(context.Background(), f, dir, u.sess.Project, images, opts); err != nil {
-		u.report("导出", err)
-		return
-	}
-	u.closeModal()
-	u.notify(noticeGreen, "check", "导出成功")
+	// Snapshot the project so the worker reads an immutable copy.
+	project := *u.sess.Project
+	project.Labels = append([]domain.Label(nil), project.Labels...)
+	u.beginOp("导出标注", func() opOutcome {
+		if err := formats.Export(context.Background(), f, dir, &project, images, opts); err != nil {
+			return opOutcome{err: err}
+		}
+		return opOutcome{kind: noticeGreen, icon: "check", msg: "导出成功"}
+	}, func(out opOutcome) {
+		if out.err != nil {
+			u.report("导出", out.err)
+			return
+		}
+		u.closeModal()
+		u.notify(out.kind, out.icon, out.msg)
+	})
 }
 
 // exportIncludes reports whether rec is in the export scope selected in the

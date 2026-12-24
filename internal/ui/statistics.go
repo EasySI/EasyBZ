@@ -17,7 +17,11 @@ import (
 
 // statistics renders the analytics & QA page.
 func (u *UI) statistics(gtx layout.Context) layout.Dimensions {
-	u.stats = u.computeStats()
+	// Build the snapshot once per visit; openStatistics drops it so a return to
+	// the page recomputes, but an ordinary frame reuses it.
+	if u.stats == nil {
+		u.stats = u.computeStats()
+	}
 	sd := u.stats
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		rigid(u.titleBar(sd.title, "已自动保存 "+sd.updated)),

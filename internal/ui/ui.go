@@ -177,15 +177,19 @@ type UI struct {
 	cfg  config.Config
 	sess *session.Session
 
-	imgs    map[string]sceneImage // full images keyed by absolute path
-	thumbs  map[string]sceneImage // thumbnails keyed by absolute path
-	results chan decodeResult     // completed background decodes
-	pending map[string]bool       // decode keys currently in flight
+	imgs     map[string]sceneImage // full images keyed by absolute path
+	thumbs   map[string]sceneImage // thumbnails keyed by absolute path
+	imgLRU   keyLRU                // last-use order for imgs, drives eviction
+	thumbLRU keyLRU                // last-use order for thumbs, drives eviction
+	results  chan decodeResult     // completed background decodes
+	jobs     chan decodeJob        // decode work queue feeding the worker pool
+	pending  map[string]bool       // decode keys currently in flight
 	// onDecoded schedules a redraw after a background decode finishes; set by
 	// the app via SetInvalidate.
 	onDecoded func()
 
 	recentCache map[string]recentInfo // summary of recent workspaces, keyed by path
+	vis         visibleCache          // memoised filtered image indices
 
 	browse       *browseState
 	browseBack   Modal
@@ -204,6 +208,14 @@ type UI struct {
 	toastKind  noticeKind
 	toastIcon  string
 	toastUntil time.Time
+
+	// Background import/export. busy holds the progress label while one runs;
+	// queued is launched at the start of the next frame (so the frame that
+	// triggered it finishes without racing the worker); opDone delivers the
+	// finished outcome back to the UI goroutine.
+	busy   string
+	queued *pendingOp
+	opDone chan opResult
 
 	selAnn   string // selected annotation id, "" for none
 	labelIdx int    // selected project label index
@@ -382,7 +394,13 @@ func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 	u.drainDecodes()
 	u.drainVideo()
 	u.drainImageConv()
+	u.drainOps()
 	u.applyTheme()
+	// While a background import/export runs, render only the progress screen so
+	// the UI goroutine never touches session state the worker is mutating.
+	if u.busy != "" {
+		return u.busyOverlay(gtx)
+	}
 	if !u.toastVisible() {
 		return u.layoutFrame(gtx)
 	}
@@ -429,7 +447,7 @@ func (u *UI) overlayDismiss() layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		ck := u.clk("modal.dismiss")
 		if u.clicked(gtx, ck) {
-			u.modal = ModalNone
+			u.closeModal()
 		}
 		return ck.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Dimensions{Size: gtx.Constraints.Max}
@@ -437,7 +455,14 @@ func (u *UI) overlayDismiss() layout.Widget {
 	}
 }
 
-func (u *UI) closeModal() { u.modal = ModalNone }
+func (u *UI) closeModal() {
+	// Release the generated data URI so a closed Base64 dialog does not keep a
+	// potentially large string alive.
+	if u.modal == ModalBase64 {
+		u.b64 = base64State{}
+	}
+	u.modal = ModalNone
+}
 
 func (u *UI) baseScreen() layout.Widget {
 	switch u.screen {

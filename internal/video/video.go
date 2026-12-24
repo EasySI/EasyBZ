@@ -126,13 +126,19 @@ type probeDoc struct {
 	} `json:"format"`
 }
 
+// probeTimeout bounds ffprobe so a corrupt, remote or otherwise unreadable file
+// cannot leave the caller waiting indefinitely.
+const probeTimeout = 20 * time.Second
+
 // Probe reads stream metadata for path using ffprobe.
 func Probe(path string) (Info, error) {
 	tools, err := Detect()
 	if err != nil {
 		return Info{}, err
 	}
-	cmd := exec.Command(tools.FFprobe,
+	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, tools.FFprobe,
 		"-v", "error",
 		"-select_streams", "v:0",
 		"-show_entries", "stream=width,height,avg_frame_rate,r_frame_rate,nb_frames,duration:format=duration",
@@ -144,6 +150,9 @@ func Probe(path string) (Info, error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return Info{}, errors.New("读取视频信息超时")
+		}
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = err.Error()
