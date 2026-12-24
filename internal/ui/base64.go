@@ -78,10 +78,18 @@ func wrapPreview(s string, per, maxLines int) string {
 	return b.String()
 }
 
+// maxBase64File bounds the image the Base64 tool will read into memory and hold
+// as a data URI. Beyond this the generated string is large enough to risk a
+// noticeable allocation for no practical benefit, so it is refused.
+const maxBase64File = 32 << 20 // 32 MiB
+
 func (u *UI) startBase64(path, name string) {
 	u.b64 = base64State{name: name, path: path}
-	data, err := os.ReadFile(path)
-	if err != nil {
+	if fi, err := os.Stat(path); err != nil {
+		u.b64.err = err.Error()
+	} else if fi.Size() > maxBase64File {
+		u.b64.err = fmt.Sprintf("图片过大（%s），工具上限 %s", humanBytes(fi.Size()), humanBytes(maxBase64File))
+	} else if data, err := os.ReadFile(path); err != nil {
 		u.b64.err = err.Error()
 	} else {
 		u.b64.mime = mimeForPath(path)
