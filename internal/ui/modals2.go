@@ -345,10 +345,7 @@ func (u *UI) modalAbout(gtx layout.Context) layout.Dimensions {
 				para.Alignment = text.Start
 				para.LineHeightScale = 1.5 // 1.5x line spacing for readability
 				return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-					rigid(func(gtx layout.Context) layout.Dimensions {
-						return u.gradientTile(62, gtx.Dp(17), u.pal.Primary, u.pal.Cyan,
-							u.text(27, font.Bold, u.pal.White, "E"))(gtx)
-					}),
+					rigid(u.appMark(62)),
 					gapH(12),
 					rigid(u.text(21, font.Bold, u.pal.Text, "Easy标注")),
 					gapH(3),

@@ -154,6 +154,23 @@ type sceneImage struct {
 
 type sceneSet map[string]sceneImage
 
+// loadAppMark loads the generated application icon used for the in-app brand
+// mark. It reports false when the image cannot be decoded so callers can fall
+// back to a drawn mark.
+func loadAppMark() (sceneImage, bool) {
+	data, err := assets.FS.ReadFile("icons/easybz-256.png")
+	if err != nil {
+		log.Printf("easybz: load app icon: %v", err)
+		return sceneImage{}, false
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		log.Printf("easybz: decode app icon: %v", err)
+		return sceneImage{}, false
+	}
+	return sceneImage{op: paint.NewImageOp(img), size: img.Bounds().Size()}, true
+}
+
 func loadScenes() sceneSet {
 	files := map[string]string{
 		"street":      "scenes/street.png",

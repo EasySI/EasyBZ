@@ -6,5 +6,5 @@ import "embed"
 
 // FS holds the embedded UI resources.
 //
-//go:embed fonts/*.otf ui/*.png scenes/*.png
+//go:embed fonts/*.otf ui/*.png scenes/*.png icons/*.png
 var FS embed.FS
