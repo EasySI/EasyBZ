@@ -19,8 +19,16 @@ func TestWorkspaceInitAndLoad(t *testing.T) {
 	if err := ws.Init(p); err != nil {
 		t.Fatalf("init: %v", err)
 	}
-	if _, err := os.Stat(ws.Dir(AnnotationsDir)); err != nil {
-		t.Fatalf("annotations dir: %v", err)
+	for _, dir := range []string{ImagesDir, AnnotationsDir, MasksDir} {
+		if _, err := os.Stat(ws.Dir(dir)); err != nil {
+			t.Fatalf("%s dir: %v", dir, err)
+		}
+	}
+	// Directories the app does not use must not be created.
+	for _, dir := range []string{"thumbnails", "backups", "exports", "logs"} {
+		if _, err := os.Stat(ws.Dir(dir)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s dir should not be created (stat err = %v)", dir, err)
+		}
 	}
 
 	got, err := ws.Load()

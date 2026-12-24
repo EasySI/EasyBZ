@@ -15,10 +15,6 @@ const (
 	ImagesDir       = "images"
 	AnnotationsDir  = "annotations"
 	MasksDir        = "masks"
-	ThumbnailsDir   = "thumbnails"
-	BackupsDir      = "backups"
-	ExportsDir      = "exports"
-	LogsDir         = "logs"
 )
 
 var (
@@ -55,9 +51,11 @@ func (w *Workspace) Init(p *domain.Project) error {
 		return err
 	}
 
+	// Only the directories the app actually reads or writes are created.
+	// Older workspaces may still contain thumbnails/, backups/, exports/ and
+	// logs/; those are unused and safe to delete.
 	for _, dir := range []string{
-		ImagesDir, AnnotationsDir, MasksDir, ThumbnailsDir,
-		BackupsDir, ExportsDir, LogsDir,
+		ImagesDir, AnnotationsDir, MasksDir,
 	} {
 		if err := os.MkdirAll(w.Dir(dir), 0o755); err != nil {
 			return fmt.Errorf("create %s: %w", dir, err)
