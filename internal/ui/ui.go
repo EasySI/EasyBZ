@@ -209,6 +209,14 @@ type UI struct {
 	toastIcon  string
 	toastUntil time.Time
 
+	// Background import/export. busy holds the progress label while one runs;
+	// queued is launched at the start of the next frame (so the frame that
+	// triggered it finishes without racing the worker); opDone delivers the
+	// finished outcome back to the UI goroutine.
+	busy   string
+	queued *pendingOp
+	opDone chan opResult
+
 	selAnn   string // selected annotation id, "" for none
 	labelIdx int    // selected project label index
 	canvas   canvasState
@@ -386,7 +394,13 @@ func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 	u.drainDecodes()
 	u.drainVideo()
 	u.drainImageConv()
+	u.drainOps()
 	u.applyTheme()
+	// While a background import/export runs, render only the progress screen so
+	// the UI goroutine never touches session state the worker is mutating.
+	if u.busy != "" {
+		return u.busyOverlay(gtx)
+	}
 	if !u.toastVisible() {
 		return u.layoutFrame(gtx)
 	}
