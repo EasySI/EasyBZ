@@ -73,7 +73,7 @@ jobs:
         run: |
           if [ "${{ runner.os }}" = "Windows" ]; then
             export CGO_ENABLED=0
-            go build -trimpath -o easybz.exe ./cmd/easybz
+            go build -trimpath -ldflags "-H=windowsgui" -o easybz.exe ./cmd/easybz
           else
             export CGO_ENABLED=1
             go build -trimpath -o easybz ./cmd/easybz
