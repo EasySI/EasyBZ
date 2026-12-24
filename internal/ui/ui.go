@@ -189,6 +189,7 @@ type UI struct {
 	onDecoded func()
 
 	recentCache map[string]recentInfo // summary of recent workspaces, keyed by path
+	vis         visibleCache          // memoised filtered image indices
 
 	browse       *browseState
 	browseBack   Modal

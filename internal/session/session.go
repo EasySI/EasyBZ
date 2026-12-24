@@ -31,6 +31,20 @@ type Session struct {
 	// of on every rendered frame.
 	stats      Stats
 	statsValid bool
+
+	// rev increases on every mutation. UI views that cache derived lists (the
+	// filtered image indices) compare it to know when to rebuild.
+	rev uint64
+}
+
+// Revision returns a counter that increases whenever records, annotations or
+// statuses change.
+func (s *Session) Revision() uint64 { return s.rev }
+
+// invalidate drops derived caches after a mutation.
+func (s *Session) invalidate() {
+	s.statsValid = false
+	s.rev++
 }
 
 // Open loads an existing workspace from root.
@@ -123,7 +137,7 @@ func (s *Session) imageSourceDir() string {
 // reload rebuilds the record list from the images on disk, merging any saved
 // annotation documents.
 func (s *Session) reload() error {
-	s.statsValid = false
+	s.invalidate()
 	dir := s.imageSourceDir()
 	paths, _ := walkImages(dir)
 	sort.Strings(paths)
@@ -311,7 +325,7 @@ func (s *Session) ImportFolder(dir string) (int, error) {
 // of records added; when every file failed it reports the first failure instead
 // of silently succeeding with zero images.
 func (s *Session) ImportFiles(files []string) (int, error) {
-	s.statsValid = false
+	s.invalidate()
 	existing := make(map[string]bool, len(s.Records))
 	for _, r := range s.Records {
 		existing[r.Path] = true
@@ -380,7 +394,7 @@ func (s *Session) ImportFiles(files []string) (int, error) {
 // the record is persisted. Records whose image is already present are skipped.
 // It returns the number of newly added records.
 func (s *Session) MergeRecords(records []domain.ImageRecord) (int, error) {
-	s.statsValid = false
+	s.invalidate()
 	existing := make(map[string]bool, len(s.Records))
 	for _, r := range s.Records {
 		existing[r.Path] = true
@@ -470,7 +484,7 @@ func copyFile(src, dst string) error {
 // SaveCurrent persists the active record's annotations and invalidates the
 // cached statistics, since callers mutate the record before saving.
 func (s *Session) SaveCurrent() error {
-	s.statsValid = false
+	s.invalidate()
 	rec := s.Current()
 	if rec == nil {
 		return nil
