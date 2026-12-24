@@ -219,10 +219,10 @@ func (u *UI) lmLiveEditor(sel int) layout.Widget {
 func (u *UI) lmLiveFields(swatches []layout.FlexChild) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			rigid(u.modalField("标签名称", unit.Dp(12), u.inputField("lm.name", ""))),
+			rigid(u.modalField("标签名称", unit.Dp(12), u.inputField("lm.name", "", "例如 person"))),
 			rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Start}.Layout(gtx,
-					rigid(pxW(gtx.Dp(110), u.modalField("快捷键", unit.Dp(12), u.inputField("lm.hotkey", "")))),
+					rigid(pxW(gtx.Dp(110), u.modalField("快捷键", unit.Dp(12), u.inputField("lm.hotkey", "", "如 1")))),
 				)
 			}),
 			rigid(u.modalField("颜色", unit.Dp(14), func(gtx layout.Context) layout.Dimensions {

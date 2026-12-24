@@ -111,11 +111,11 @@ func (u *UI) modalNewProject(gtx layout.Context) layout.Dimensions {
 		store := u.sel("np.store")
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			rigid(u.cols(12,
-				u.modalField("工作区名称", unit.Dp(13), u.inputField("np.name", "")),
+				u.modalField("工作区名称", unit.Dp(13), u.inputField("np.name", "", "例如 城市道路检测")),
 				u.modalField("标注任务", unit.Dp(13), u.segmented("np.task", []string{"目标检测", "图像分割", "其他"})),
 			)),
 			rigid(u.modalField("保存位置", unit.Dp(15), u.inputGroup(
-				u.inputField("np.path", ""),
+				u.inputField("np.path", "", "留空则保存到默认目录"),
 				u.button("np.browse", "浏览", "folder", btnSecondary, btnNormal, func() {
 					u.openBrowse(u.ed("np.path").Text(), ModalNewProject, func(dir string) {
 						u.ed("np.path").SetText(dir)
@@ -257,11 +257,11 @@ func (u *UI) npLabelEditor(sel int) layout.Widget {
 							return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 								rigid(u.text(11, font.Normal, u.pal.Text2, "名称")),
 								gapW(8),
-								flexed(u.inputField("np.editname", "")),
+								flexed(u.inputField("np.editname", "", "标签名称")),
 								gapW(12),
 								rigid(u.text(11, font.Normal, u.pal.Text2, "快捷键")),
 								gapW(8),
-								rigid(pxW(gtx.Dp(64), u.inputField("np.edithotkey", ""))),
+								rigid(pxW(gtx.Dp(64), u.inputField("np.edithotkey", "", "如 1"))),
 							)
 						}),
 						gapH(10),
@@ -535,10 +535,10 @@ func (u *UI) lmFields() layout.Widget {
 			swatches = append(swatches, rigid(u.swatchSelectable("lm.color."+itoa(i), col, active)))
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			rigid(u.modalField("标签名称", unit.Dp(12), u.inputField("lm.name", "person"))),
+			rigid(u.modalField("标签名称", unit.Dp(12), u.inputField("lm.name", "person", "例如 person"))),
 			rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Start}.Layout(gtx,
-					rigid(pxW(gtx.Dp(110), u.modalField("快捷键", unit.Dp(12), u.inputField("lm.hotkey", "1")))),
+					rigid(pxW(gtx.Dp(110), u.modalField("快捷键", unit.Dp(12), u.inputField("lm.hotkey", "1", "如 1")))),
 					gapW(10),
 					flexed(u.modalField("默认形状", unit.Dp(12),
 						u.selectBox("lm.shape", []string{"矩形框", "多边形", "关键点"}))),
@@ -801,7 +801,7 @@ func (u *UI) modalExport(gtx layout.Context) layout.Dimensions {
 				}),
 			)),
 			rigid(u.modalField("输出目录", unit.Dp(12), u.inputGroup(
-				u.inputField("ex.path", ""),
+				u.inputField("ex.path", "", "选择或输入导出目录"),
 				u.button("ex.browse", "浏览", "folder", btnSecondary, btnNormal, func() {
 					u.openBrowse(u.ed("ex.path").Text(), ModalExport, func(dir string) {
 						u.ed("ex.path").SetText(dir)

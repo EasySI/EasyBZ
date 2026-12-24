@@ -4,6 +4,7 @@
 package session
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -68,7 +69,7 @@ func Create(root, name string, srcDir string, copyImages bool) (*Session, error)
 	}
 	s := &Session{WS: ws, Project: proj}
 	if srcDir != "" {
-		if err := s.ImportFolder(srcDir); err != nil {
+		if _, err := s.ImportFolder(srcDir); err != nil {
 			return nil, err
 		}
 	}
@@ -117,16 +118,7 @@ func (s *Session) imageSourceDir() string {
 // annotation documents.
 func (s *Session) reload() error {
 	dir := s.imageSourceDir()
-	var paths []string
-	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return nil
-		}
-		if media.IsSupported(path) {
-			paths = append(paths, path)
-		}
-		return nil
-	})
+	paths, _ := walkImages(dir)
 	sort.Strings(paths)
 
 	s.Records = s.Records[:0]
@@ -184,45 +176,170 @@ func (s *Session) recordPath(abs string) string {
 	return abs
 }
 
-// ImportFolder scans dir recursively and adds every supported image.
-func (s *Session) ImportFolder(dir string) error {
-	abs, err := filepath.Abs(dir)
+// sameContent reports whether a and b are byte-identical regular files. It is
+// used to avoid copying the same image into the workspace twice.
+func sameContent(a, b string) bool {
+	fa, err := os.Open(a)
 	if err != nil {
-		return err
+		return false
+	}
+	defer fa.Close()
+	fb, err := os.Open(b)
+	if err != nil {
+		return false
+	}
+	defer fb.Close()
+	sa, err := fa.Stat()
+	if err != nil {
+		return false
+	}
+	sb, err := fb.Stat()
+	if err != nil || sa.Size() != sb.Size() {
+		return false
+	}
+	bufA := make([]byte, 64*1024)
+	bufB := make([]byte, 64*1024)
+	for {
+		na, ea := io.ReadFull(fa, bufA)
+		nb, eb := io.ReadFull(fb, bufB)
+		if na != nb || !bytes.Equal(bufA[:na], bufB[:nb]) {
+			return false
+		}
+		if ea != nil || eb != nil {
+			return ea == eb && (ea == io.EOF || ea == io.ErrUnexpectedEOF)
+		}
+	}
+}
+
+// pathWithin reports whether path is dir itself or lies inside it.
+func pathWithin(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	if err != nil {
+		return false
+	}
+	if rel == "." {
+		return true
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// ErrNoImages reports that a folder contained no supported image files.
+var ErrNoImages = errors.New("没有找到支持的图片")
+
+// walkImages collects every supported image under root, descending into
+// directory symbolic links and Windows junctions. filepath.WalkDir only Lstats
+// the root and refuses to enter a symlink, so a folder reached through a
+// junction (OneDrive's "Known Folder Move" turns Pictures, Desktop and
+// Documents into junctions) would yield zero images even though os.ReadDir can
+// list it fine. Following links explicitly keeps those folders importable; the
+// visited set stops link cycles from recursing forever.
+func walkImages(root string) ([]string, error) {
+	fi, err := os.Stat(root) // follows links, unlike Lstat
+	if err != nil {
+		return nil, err
+	}
+	if !fi.IsDir() {
+		return nil, fmt.Errorf("%s 不是文件夹", root)
 	}
 	var files []string
-	err = filepath.WalkDir(abs, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+	visited := make(map[string]bool)
+	var walk func(dir string) error
+	walk = func(dir string) error {
+		real := dir
+		if r, rerr := filepath.EvalSymlinks(dir); rerr == nil {
+			real = r
+		}
+		if visited[real] {
 			return nil
 		}
-		if media.IsSupported(path) {
-			files = append(files, path)
+		visited[real] = true
+		entries, rerr := os.ReadDir(dir)
+		if rerr != nil {
+			return rerr
+		}
+		for _, e := range entries {
+			p := filepath.Join(dir, e.Name())
+			isDir := e.IsDir()
+			if !isDir && e.Type()&os.ModeSymlink != 0 {
+				if st, serr := os.Stat(p); serr == nil && st.IsDir() {
+					isDir = true
+				}
+			}
+			if isDir {
+				// A subdirectory that cannot be read is skipped rather than
+				// failing the whole import.
+				_ = walk(p)
+				continue
+			}
+			if media.IsSupported(p) {
+				files = append(files, p)
+			}
 		}
 		return nil
-	})
+	}
+	if err := walk(root); err != nil {
+		return nil, err
+	}
+	return files, nil
+}
+
+// ImportFolder scans dir recursively and adds every supported image. It returns
+// the number of images newly added.
+func (s *Session) ImportFolder(dir string) (int, error) {
+	abs, err := filepath.Abs(dir)
 	if err != nil {
-		return err
+		return 0, err
+	}
+	files, err := walkImages(abs)
+	if err != nil {
+		return 0, err
+	}
+	if len(files) == 0 {
+		return 0, ErrNoImages
 	}
 	return s.ImportFiles(files)
 }
 
-// ImportFiles adds the given image files to the project.
-func (s *Session) ImportFiles(files []string) error {
+// ImportFiles adds the given image files to the project. It returns the number
+// of records added; when every file failed it reports the first failure instead
+// of silently succeeding with zero images.
+func (s *Session) ImportFiles(files []string) (int, error) {
 	existing := make(map[string]bool, len(s.Records))
 	for _, r := range s.Records {
 		existing[r.Path] = true
 	}
+	imagesDir := s.WS.Dir(store.ImagesDir)
+	added := 0
+	var firstErr error
+	fail := func(err error) {
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
 	for _, src := range files {
 		abs, err := filepath.Abs(src)
 		if err != nil {
+			fail(err)
+			continue
+		}
+		// In copy mode the images directory already holds imported images;
+		// importing the workspace root must not copy them onto themselves
+		// under a fresh name.
+		if s.Project.ImageMode == domain.ImageModeCopy && pathWithin(imagesDir, abs) {
 			continue
 		}
 		var target string
 		if s.Project.ImageMode == domain.ImageModeCopy {
 			name := filepath.Base(abs)
-			dst := filepath.Join(s.WS.Dir(store.ImagesDir), name)
+			dst := filepath.Join(imagesDir, name)
+			if sameContent(abs, dst) {
+				// The same image is already copied into the workspace; a
+				// repeated import of the same folder must not duplicate it.
+				continue
+			}
 			dst = uniquePath(dst)
 			if err := copyFile(abs, dst); err != nil {
+				fail(err)
 				continue
 			}
 			target = dst
@@ -236,12 +353,17 @@ func (s *Session) ImportFiles(files []string) error {
 		w, h, _ := media.Config(target)
 		rec := domain.NewImageRecord(rel, w, h)
 		if err := s.WS.SaveRecord(rec); err != nil {
+			fail(err)
 			continue
 		}
 		s.Records = append(s.Records, rec)
 		existing[rel] = true
+		added++
 	}
-	return nil
+	if added == 0 && firstErr != nil {
+		return 0, firstErr
+	}
+	return added, nil
 }
 
 // MergeRecords folds externally imported records into the project. Each input

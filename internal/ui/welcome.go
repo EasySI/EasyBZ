@@ -144,7 +144,7 @@ func (u *UI) welcomeLeftContent() layout.Widget {
 				gapH(16),
 				rigid(u.limitWidth(390, func(gtx layout.Context) layout.Dimensions {
 					l := u.label(13.5, font.Normal, withA(u.pal.White, 0xad),
-						"为个人而生的跨平台图像标注工具。纯 Go 构建，完全离线，键盘流操作，兼容主流数据集格式。")
+						"为个人而生的跨平台图像标注工具。纯 Go 构建，完全离线，键盘流操作，兼容主流数据集格式，内置视频抽帧与图片格式转换。")
 					return l.Layout(gtx)
 				})),
 				gapH(22),
@@ -227,6 +227,12 @@ func (u *UI) welcomeRight() layout.Widget {
 						gapW(10),
 						rigid(u.button("welcome.open", "打开工作区", "folder", btnSecondary, btnLarge,
 							func() { u.openBrowse("", ModalNone, u.openOrImportFolder) })),
+						gapW(10),
+						rigid(u.button("welcome.video", "视频转图片", "play", btnSoft, btnLarge,
+							func() { u.openVideoPage() })),
+						gapW(10),
+						rigid(u.button("welcome.convert", "图片格式转换", "image", btnSoft, btnLarge,
+							func() { u.openConvertPage() })),
 					)
 				}),
 				gapH(28),
@@ -250,7 +256,7 @@ func (u *UI) welcomeRight() layout.Widget {
 					return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
 						flexed(u.quickCard("welcome.quick1", "folder", u.pal.PrimarySoft, u.pal.Primary,
 							"导入图片", "选择图片文件夹，自动建立工作区",
-							func() { u.modal = ModalImport })),
+							u.startImport)),
 						gapW(10),
 						flexed(u.quickCard("welcome.quick2", "keyboard", u.pal.GreenSoft, u.pal.Green,
 							"键盘流标注", "数字键切标签，R / P / K 快速建形",

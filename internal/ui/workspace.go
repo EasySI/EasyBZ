@@ -267,7 +267,7 @@ func (u *UI) wsToolbar(spec wsSpec) layout.Widget {
 			children = append(children, rigid(u.button("ws.crop", "裁剪", "scan", btnGhost, btnNormal,
 				u.startCrop)), gapW(8))
 			children = append(children, rigid(u.button("ws.import", "导入", "download", btnGhost, btnNormal,
-				func() { u.modal = ModalImport })), gapW(8))
+				u.startImport)), gapW(8))
 			children = append(children, rigid(u.button("ws.export", "导出", "upload", btnPrimary, btnNormal,
 				func() { u.modal = ModalExport })))
 			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx, children...)
@@ -436,7 +436,7 @@ func (u *UI) wsLeft(spec wsSpec) layout.Widget {
 					Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Min.X = gtx.Constraints.Max.X
 						return u.button("ws.importimg", "导入图片", "plus", btnSecondary, btnSmall,
-							func() { u.modal = ModalImport })(gtx)
+							u.startImport)(gtx)
 					})
 			}),
 		)
@@ -651,12 +651,29 @@ func (u *UI) canvasArea(spec wsSpec) layout.Widget {
 				u.drawDetection(gtx, fw, fh)
 			}
 		} else {
-			// A real workspace with no images: show an empty-state hint instead
-			// of demo art.
+			// A real workspace with no images: show an empty-state prompt with
+			// an upload glyph instead of demo art. The whole frame is a click
+			// target that starts the import flow, matching the hint text.
 			paint.FillShape(gtx.Ops, c(0x1f2430), clip.Rect(image.Rect(0, 0, fw, fh)).Op())
-			hint := u.text(13, font.Normal, withA(u.pal.White, 0xcc), "此工作区暂无图片，点击「导入」添加")
-			hw := u.measure(gtx, hint)
-			u.drawAt(gtx, image.Pt((fw-hw.Size.X)/2, (fh-hw.Size.Y)/2), hint)
+			prompt := func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+					rigid(u.box(boxStyle{minW: 56, minH: 56, radius: 28,
+						bg: withA(u.pal.Primary, 0x2e), midX: true}, u.icon("upload", 26, c(0xa5b4fc)))),
+					gapH(14),
+					rigid(u.text(13, font.Normal, withA(u.pal.White, 0xcc), "此工作区暂无图片，点击此处导入图片")),
+				)
+			}
+			pw := u.measure(gtx, prompt)
+			u.drawAt(gtx, image.Pt((fw-pw.Size.X)/2, (fh-pw.Size.Y)/2), prompt)
+			empty := u.clk("ws.emptyimport")
+			if u.clicked(gtx, empty) {
+				u.startImport()
+			}
+			empty.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min = image.Pt(fw, fh)
+				gtx.Constraints.Max = image.Pt(fw, fh)
+				return layout.Dimensions{Size: image.Pt(fw, fh)}
+			})
 		}
 		// Crosshair at the pointer position.
 		if rec != nil && u.canvas.hover && u.initBool("view.cross", false).Value {
@@ -670,9 +687,12 @@ func (u *UI) canvasArea(spec wsSpec) layout.Widget {
 		off.Pop()
 		vpClip.Pop()
 
-		// Register the visible part of the frame as the input area, in canvas
-		// coordinates, so zoom/pan don't move the hit target into the sidebars.
-		if hit := image.Rect(fx, fy, fx+fw, fy+fh).Intersect(vp); !hit.Empty() {
+		// Register the visible part of the frame as the canvas input area, in
+		// canvas coordinates, so zoom/pan don't move the hit target into the
+		// sidebars. With no image there is nothing for the canvas to handle, and
+		// its non-pass input area would shadow the empty-state import target
+		// drawn above, so it is only registered when a record is active.
+		if hit := image.Rect(fx, fy, fx+fw, fy+fh).Intersect(vp); rec != nil && !hit.Empty() {
 			area := clip.Rect(hit).Push(gtx.Ops)
 			// Show a grab-hand cursor while the image is panned. On X11/Wayland
 			// Gio maps CursorGrabbing to the four-way "move" cursor, so use

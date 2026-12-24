@@ -93,6 +93,8 @@ const (
 	ScreenWelcome Screen = iota
 	ScreenWorkspace
 	ScreenStatistics
+	ScreenVideo
+	ScreenImageConv
 )
 
 // WorkspaceMode selects the annotation workspace variant.
@@ -120,6 +122,7 @@ const (
 	ModalBrowse
 	ModalBase64
 	ModalSaved
+	ModalVideoTools
 )
 
 // base64State holds the generated data URI for the image shown in the dialog.
@@ -188,6 +191,9 @@ type UI struct {
 	browseBack   Modal
 	browseOnPick func(string)
 
+	vid  videoPageState   // video-to-images page state
+	conv convertPageState // image format conversion page state
+
 	ptrTags map[string]*int // stable pointer event targets keyed by widget
 	b64     base64State     // image data URI shown in the Base64 dialog
 	saved   savedImageInfo  // output path shown after saving a crop
@@ -244,6 +250,7 @@ func New(theme *material.Theme) *UI {
 	} else {
 		u.cfg = config.Default()
 	}
+	u.pruneRecents()
 	u.syncTheme()
 	switch u.cfg.Theme {
 	case "dark":
@@ -373,6 +380,8 @@ func (u *UI) setSel(key string, v int) {
 // Layout renders one frame.
 func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 	u.drainDecodes()
+	u.drainVideo()
+	u.drainImageConv()
 	u.applyTheme()
 	if !u.toastVisible() {
 		return u.layoutFrame(gtx)
@@ -436,6 +445,10 @@ func (u *UI) baseScreen() layout.Widget {
 		return u.workspace
 	case ScreenStatistics:
 		return u.statistics
+	case ScreenVideo:
+		return u.videoPage
+	case ScreenImageConv:
+		return u.convertPage
 	default:
 		return u.welcome
 	}
@@ -465,6 +478,8 @@ func (u *UI) modalWidget() layout.Widget {
 		return u.modalBase64
 	case ModalSaved:
 		return u.modalSaved
+	case ModalVideoTools:
+		return u.modalVideoTools
 	default:
 		return func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{} }
 	}

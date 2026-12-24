@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -47,6 +48,17 @@ func defaultRoot(name string) string {
 	}
 }
 
+// sameFolder reports whether a and b resolve to the same directory. Windows
+// paths are compared case-insensitively.
+func sameFolder(a, b string) bool {
+	absA, errA := filepath.Abs(a)
+	absB, errB := filepath.Abs(b)
+	if errA != nil || errB != nil {
+		return false
+	}
+	return strings.EqualFold(filepath.Clean(absA), filepath.Clean(absB))
+}
+
 // createProject reads the new-project form and materialises a workspace.
 func (u *UI) createProject() {
 	name := strings.TrimSpace(u.ed("np.name").Text())
@@ -87,6 +99,17 @@ func (u *UI) createProject() {
 	u.notify(noticeGreen, "check", "创建成功")
 }
 
+// startImport begins the import flow. With a workspace already open there is
+// nothing to explain, so it goes straight to the folder picker; without one it
+// shows the dialog whose explanatory copy also covers creating a workspace.
+func (u *UI) startImport() {
+	if u.sess != nil {
+		u.openBrowse("", ModalNone, u.openOrImportFolder)
+		return
+	}
+	u.modal = ModalImport
+}
+
 // openOrImportFolder inspects a chosen directory: an existing workspace is
 // opened, an annotation dataset is imported, and anything else is treated as a
 // folder of images to add to a (possibly newly created) workspace.
@@ -96,6 +119,13 @@ func (u *UI) openOrImportFolder(dir string) {
 		return
 	}
 	if _, err := os.Stat(filepath.Join(dir, store.ProjectFileName)); err == nil {
+		// Picking the folder of the workspace that is already open means the
+		// user wants its images imported, not a reload of the same workspace;
+		// reopening would make the import dialog appear to do nothing.
+		if u.sess != nil && sameFolder(dir, u.sess.WS.Root) {
+			u.importImages(dir)
+			return
+		}
 		u.openWorkspacePath(dir)
 		return
 	}
@@ -153,18 +183,34 @@ func (u *UI) importImages(dir string) {
 		name := filepath.Base(filepath.Clean(dir))
 		s, err := session.Create(defaultRoot(name), name, dir, false)
 		if err != nil {
-			u.report("新建工作区", err)
+			u.reportImport(err)
 			return
 		}
 		u.openSession(s, inferMode(s))
+		u.notify(noticeGreen, "check", "导入成功")
 		return
 	}
-	if err := u.sess.ImportFolder(dir); err != nil {
-		u.report("导入图片", err)
+	added, err := u.sess.ImportFolder(dir)
+	if err != nil {
+		u.reportImport(err)
 		return
 	}
 	u.afterImport()
-	u.notify(noticeGreen, "check", "导入成功")
+	if added == 0 {
+		u.notify(noticeAmber, "info", "这些图片已在工作区中")
+		return
+	}
+	u.notify(noticeGreen, "check", fmt.Sprintf("已导入 %d 张图片", added))
+}
+
+// reportImport surfaces import failures, giving the common "nothing usable in
+// this folder" case a clearer message than the generic failure toast.
+func (u *UI) reportImport(err error) {
+	if errors.Is(err, session.ErrNoImages) {
+		u.notify(noticeAmber, "info", "没有找到支持的图片（JPG / PNG / BMP / GIF / TIFF / WebP）")
+		return
+	}
+	u.report("导入图片", err)
 }
 
 // importDataset reads an external annotation dataset and merges it into the

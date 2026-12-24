@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"image/color"
 	"log"
+	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/EasySI/EasyBZ/internal/config"
 	"github.com/EasySI/EasyBZ/internal/domain"
 	"github.com/EasySI/EasyBZ/internal/session"
+	"github.com/EasySI/EasyBZ/internal/store"
 )
 
 // recImagePath resolves the absolute on-disk path of a record's image.
@@ -94,6 +96,49 @@ func inferMode(s *session.Session) WorkspaceMode {
 	}
 }
 
+// recentAlive reports whether p still looks like a workspace: an existing
+// directory that contains the project manifest. I/O errors other than
+// "not exist" keep the entry, so a transient failure does not silently drop a
+// workspace from the list.
+func recentAlive(p string) bool {
+	st, err := os.Stat(p)
+	if err != nil {
+		return !os.IsNotExist(err)
+	}
+	if !st.IsDir() {
+		return false
+	}
+	if _, err := os.Stat(filepath.Join(p, store.ProjectFileName)); err != nil {
+		return !os.IsNotExist(err)
+	}
+	return true
+}
+
+// pruneRecents drops remembered workspaces that no longer exist on disk so the
+// welcome page stops listing deleted or moved projects. It persists the cleaned
+// list only when something was removed.
+func (u *UI) pruneRecents() {
+	paths := u.cfg.RecentProjects
+	if len(paths) == 0 {
+		return
+	}
+	out := paths[:0]
+	for _, p := range paths {
+		if recentAlive(p) {
+			out = append(out, p)
+			continue
+		}
+		delete(u.recentCache, p)
+	}
+	u.cfg.RecentProjects = out
+	if len(out) == len(paths) {
+		return
+	}
+	if err := config.Save(u.cfg); err != nil {
+		log.Printf("easybz: save config: %v", err)
+	}
+}
+
 // rememberRecent records root at the head of the recent-projects list.
 func (u *UI) rememberRecent(root string) {
 	root = filepath.Clean(root)
@@ -118,6 +163,7 @@ func (u *UI) rememberRecent(root string) {
 func (u *UI) closeToWelcome() {
 	u.screen = ScreenWelcome
 	u.recentCache = make(map[string]recentInfo)
+	u.pruneRecents()
 }
 
 // openStatistics switches to the analytics & QA page. It is a no-op without an
@@ -133,8 +179,15 @@ func (u *UI) openStatistics() {
 // titleBack handles the title-bar back arrow: from the statistics page it
 // returns to the workspace, otherwise it returns to the welcome screen.
 func (u *UI) titleBack() {
-	if u.screen == ScreenStatistics {
+	switch u.screen {
+	case ScreenStatistics:
 		u.screen = ScreenWorkspace
+		return
+	case ScreenVideo:
+		u.closeVideoPage()
+		return
+	case ScreenImageConv:
+		u.closeConvertPage()
 		return
 	}
 	u.closeToWelcome()

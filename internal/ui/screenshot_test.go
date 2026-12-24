@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"gioui.org/gpu/headless"
 	"gioui.org/layout"
@@ -18,6 +19,7 @@ import (
 	"github.com/EasySI/EasyBZ/internal/domain"
 	"github.com/EasySI/EasyBZ/internal/session"
 	"github.com/EasySI/EasyBZ/internal/store"
+	"github.com/EasySI/EasyBZ/internal/video"
 )
 
 // demoSession builds an in-memory session with realistic figures so the
@@ -60,6 +62,30 @@ func demoSession(t *testing.T) *session.Session {
 		recs = append(recs, rec)
 	}
 	return &session.Session{WS: ws, Project: proj, Records: recs, Index: 0}
+}
+
+// seedRecents pins the welcome page's recent-workspace list to friendly,
+// machine-independent entries so screenshots never expose the developer's own
+// folder paths. The summaries are cached directly, so no disk access happens.
+func seedRecents(view *UI) {
+	entries := []struct {
+		path, title string
+		total, done int
+		annos       int
+		updated     string
+	}{
+		{"/home/user/EasyBZ/城市道路检测数据集", "城市道路检测数据集", 300, 208, 676, "12-09 14:32"},
+		{"/home/user/EasyBZ/工厂零件分割标注", "工厂零件分割标注", 120, 96, 412, "12-08 19:10"},
+		{"/home/user/EasyBZ/停车场车辆统计", "停车场车辆统计", 80, 80, 233, "12-07 10:05"},
+	}
+	view.cfg.RecentProjects = view.cfg.RecentProjects[:0]
+	for _, e := range entries {
+		view.cfg.RecentProjects = append(view.cfg.RecentProjects, e.path)
+		view.recentCache[e.path] = recentInfo{
+			title: e.title, total: e.total, done: e.done, annos: e.annos,
+			ok: true, updated: e.updated,
+		}
+	}
 }
 
 // TestScreenshots renders the UI headlessly into PNGs for visual inspection.
@@ -114,6 +140,7 @@ func TestScreenshots(t *testing.T) {
 		view.modal = ModalNone
 		view.dark = false
 		view.sess = nil
+		seedRecents(view)
 	})
 	shot("02-new-project", func() {
 		view.screen = ScreenWorkspace
@@ -195,5 +222,63 @@ func TestScreenshots(t *testing.T) {
 		}
 		f.Close()
 		view.startBase64(path, "sample.png")
+	})
+	shot("16-video-to-images", func() {
+		view.dark = false
+		view.sess = nil
+		view.modal = ModalNone
+		view.screen = ScreenVideo
+		view.ensureVideoEditors()
+		v := &view.vid
+		v.toolChecked = true
+		v.tools = video.Tools{FFmpeg: "ffmpeg", FFprobe: "ffprobe"}
+		v.toolErr = nil
+		v.path = "/home/user/Videos/城市道路监控.mp4"
+		v.infoOK = true
+		v.info = video.Info{Path: v.path, Width: 1920, Height: 1080, FPS: 30,
+			Duration: 133 * time.Second, Frames: 3990, Size: 96_000_000}
+		v.pos = 48 * time.Second
+		if img, ok := view.scenes["street"]; ok {
+			v.frame = img
+			v.hasFrame = true
+		}
+		view.ed("video.interval").SetText("90")
+		view.setSel("video.fmt", 0)
+		v.outFor = v.path
+		v.outDir = "/home/user/Videos/images"
+		view.ed("video.outdir").SetText("/home/user/Videos")
+		thumbs := []string{"thumb1", "thumb2", "thumb3", "thumb4"}
+		start := time.Date(2026, 12, 9, 16, 3, 15, 412_000_000, time.Local)
+		v.files = v.files[:0]
+		for i := 0; i < 45; i++ {
+			t := start.Add(time.Duration(i) * time.Millisecond)
+			name := t.Format("20060102150405") +
+				fmt.Sprintf("%03d", t.Nanosecond()/int(time.Millisecond)) + ".png"
+			p := filepath.Join(v.outDir, name)
+			if img, ok := view.scenes[thumbs[i%len(thumbs)]]; ok {
+				view.thumbs[p] = img
+			}
+			v.files = append(v.files, videoFile{path: p, name: name,
+				at: time.Duration(i) * 3 * time.Second})
+		}
+	})
+	shot("17-image-convert", func() {
+		view.dark = false
+		view.sess = nil
+		view.modal = ModalNone
+		view.screen = ScreenImageConv
+		view.ensureConvertEditors()
+		v := &view.conv
+		v.path = "/home/user/Pictures/城市道路照片.jpg"
+		v.infoOK = true
+		v.width, v.height = 1920, 1080
+		v.size = 2_400_000
+		v.srcFmt = "JPEG"
+		if img, ok := view.scenes["street"]; ok {
+			view.imgs[v.path] = img
+		}
+		view.ed("conv.name").SetText("城市道路照片")
+		view.ed("conv.outdir").SetText("/home/user/Pictures/converted")
+		view.setSel("conv.fmt", 0)
 	})
 }

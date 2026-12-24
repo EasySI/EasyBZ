@@ -204,7 +204,7 @@ func shortcutGroups() []scGroup {
 		{"编辑", []scEntry{
 			{"撤销", []string{"Ctrl", "~+", "Z"}},
 			{"重做", []string{"Ctrl", "~+", "Y"}},
-			{"删除选中对象", []string{"Del", "~或", "⌫"}},
+			{"删除选中对象", []string{"Del", "~或", "Backspace"}},
 			{"完成当前多边形", []string{"双击", "~或", "右键", "~或", "Enter"}},
 			{"取消当前操作", []string{"Esc"}},
 		}},
@@ -341,7 +341,7 @@ func (u *UI) modalAbout(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Top: unit.Dp(26), Bottom: unit.Dp(26), Left: unit.Dp(32), Right: unit.Dp(32)}.
 			Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = 0
-				para := u.label(12, font.Normal, u.pal.Text2, "　　Easy标注（EasyBZ）是一款为个人打造、开箱即用的跨平台图像标注工具。基于纯 Go 构建，完全离线运行，无需账号、无需联网，隐私可控；所有图片与标注数据均保存在本地工作区，随开随用、迁移便捷。内置矩形框、多边形、关键点与折线等常用工具，覆盖目标检测、实例分割与掩码标注等多种任务；键盘流快捷键搭配滚轮缩放与长按拖拽平移，标注高效而流畅。原生兼容 YOLO / COCO / LabelMe / Pascal VOC，导入即用、导出即训。")
+				para := u.label(12, font.Normal, u.pal.Text2, "　　Easy标注（EasyBZ）是一款为个人打造、开箱即用的跨平台图像标注工具。基于纯 Go 构建，完全离线运行，无需账号、无需联网，隐私可控；所有图片与标注数据均保存在本地工作区，随开随用、迁移便捷。内置矩形框、多边形、关键点与折线等常用工具，覆盖目标检测、实例分割与掩码标注等多种任务；键盘流快捷键搭配滚轮缩放与长按拖拽平移，标注高效而流畅。原生兼容 YOLO / COCO / LabelMe / Pascal VOC，导入即用、导出即训。另内置视频转图片与图片格式转换两个独立工具页，视频可按帧间隔批量抽帧，图片可在 PNG / JPEG / GIF / BMP / TIFF / WebP 之间互转。")
 				para.Alignment = text.Start
 				para.LineHeightScale = 1.5 // 1.5x line spacing for readability
 				return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
