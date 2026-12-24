@@ -182,6 +182,7 @@ type UI struct {
 	imgLRU   keyLRU                // last-use order for imgs, drives eviction
 	thumbLRU keyLRU                // last-use order for thumbs, drives eviction
 	results  chan decodeResult     // completed background decodes
+	jobs     chan decodeJob        // decode work queue feeding the worker pool
 	pending  map[string]bool       // decode keys currently in flight
 	// onDecoded schedules a redraw after a background decode finishes; set by
 	// the app via SetInvalidate.
