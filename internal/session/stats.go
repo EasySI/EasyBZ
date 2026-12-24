@@ -25,8 +25,20 @@ type Stats struct {
 	Labels      []LabelCount
 }
 
-// Compute aggregates the whole session.
+// Compute returns aggregate statistics for the session. The result is cached
+// and only rebuilt after a mutation invalidates it, so callers may ask every
+// frame without re-scanning every record.
 func (s *Session) Compute() Stats {
+	if s.statsValid {
+		return s.stats
+	}
+	s.stats = s.computeStats()
+	s.statsValid = true
+	return s.stats
+}
+
+// computeStats aggregates the whole session.
+func (s *Session) computeStats() Stats {
 	st := Stats{Total: len(s.Records)}
 	byLabel := map[string]int{}
 	for _, rec := range s.Records {
